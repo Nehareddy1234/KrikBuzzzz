@@ -7,6 +7,8 @@ import type { Simulator } from './simulator.js';
 import type { Hub } from './hub.js';
 import { predictionsRouter, type PredictionService } from './predictions.js';
 import { chatRouter } from './chat.js';
+import { askRouter, type AskService } from './ask.js';
+import { summaryRouter } from './summary.js';
 import type { MatchBus } from './events.js';
 import type { Moderator } from './moderation.js';
 import type { RateLimiter } from './ratelimit.js';
@@ -15,9 +17,10 @@ export interface AppDeps {
   hub?: Hub;
   predictions?: PredictionService;
   chat?: { bus: MatchBus; moderator: Moderator; limiter: RateLimiter };
+  ask?: { service: AskService; limiter: RateLimiter };
 }
 
-export function createApp(db: Db, sims: Map<string, Simulator>, { hub, predictions, chat }: AppDeps = {}) {
+export function createApp(db: Db, sims: Map<string, Simulator>, { hub, predictions, chat, ask }: AppDeps = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(cors());
@@ -29,6 +32,8 @@ export function createApp(db: Db, sims: Map<string, Simulator>, { hub, predictio
   app.use('/api/matches', matchesRouter(db, sims));
   if (predictions) app.use('/api/matches', predictionsRouter(predictions));
   if (chat) app.use('/api/matches', chatRouter(db, chat.bus, chat.moderator, chat.limiter));
+  if (ask) app.use('/api/matches', askRouter(ask.service, ask.limiter));
+  app.use('/api/matches', summaryRouter(db));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

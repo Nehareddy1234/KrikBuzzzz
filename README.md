@@ -8,7 +8,8 @@ Real-time cricket match centre: sequenced ball feed, WebSocket fan-out, predicti
 - [x] Day 3: WebSocket hub with gap-free `since` replay, heartbeat, 50-client load test
 - [x] Day 4: predictions (server-side locking, one per fan per over), over scoring, live leaderboard
 - [x] Day 5: fan chat with live broadcast, 5-per-10s sliding-window rate limit, two-layer AI moderation (422)
-- [ ] AI commentary + Ask the match, frontend
+- [x] Day 6: AI commentary per ball (non-blocking), grounded "Ask the match", innings summaries with 3 highlights (G2)
+- [ ] Frontend
 
 ## Run
 ```bash
@@ -40,6 +41,8 @@ The admin account is seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Signup always
 | GET | `/api/matches/:id/leaderboard` | optional | `{leaderboard: [{rank,userId,name,points,scored,exact,pending}], me}`; `?cycle=n` for one loop |
 | POST | `/api/matches/:id/chat` | Bearer | `{text}` (1–280 chars) → 201 `{message}`; 429 `RATE_LIMITED` + `Retry-After`; 422 `MODERATION_BLOCKED` |
 | GET | `/api/matches/:id/chat?before=<id>&limit=50` | – | history, oldest first |
+| POST | `/api/matches/:id/ask` | optional | `{question}` → `{answer, source: "rules"\|"llm"\|"refusal"}`; 10/min per user or IP |
+| GET | `/api/matches/:id/summaries` | – | innings summaries `{summary, highlights[3]}` |
 | GET | `/api/stats` | – | connected WebSocket clients per match |
 | POST | `/api/matches/:id/simulate` | admin | `{action: start\|stop\|step\|new_cycle, intervalMs?, count?}` |
 
@@ -51,6 +54,8 @@ Messages are JSON with a `type` field:
 - `over_end`, `innings_end`, `match_end`, `match_start`: match events.
 - `prediction_open` `{open: {cycle, innings, over} | null}`: the over fans should predict next.
 - `chat` `{message: {id, userId, name, text, createdAt}}`: a new chat message (after moderation).
+- `commentary` `{seq, text, source}`: the AI line for a ball, sent after the ball itself. Replays carry it in `ball.commentary`.
+- `innings_summary` `{cycle, innings, summary, highlights}`: when an innings ends.
 - `over_scored` `{innings, over, runs, bucket, scored}` and `leaderboard` `{leaderboard}` (top 10) after each over.
 - Send `{"type":"ping"}` to get `{"type":"pong"}`. The server also pings every 30 s and drops dead sockets.
 
@@ -87,6 +92,24 @@ Each message goes through these checks, cheapest first: **auth → validate → 
 - **If the LLM fails** (error, timeout or bad JSON), moderation **fails open** after the blocklist has passed the message, so an AI outage can't take chat down.
 - **LLM provider:** any OpenAI-compatible API (Groq by default; Gemini, OpenRouter, Ollama). Set `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL`. With no key, only the blocklist runs.
 
+## AI: how it is kept grounded
+**Guardrail** ([grounding.ts](server/src/grounding.ts)): every number in AI output must appear in the data the model was given. Otherwise the output is thrown away.
+
+**Commentary** ([commentary.ts](server/src/commentary.ts)):
+- The ball is published first, with `commentary: null`. A worker then asks the LLM for one line, giving it *only that ball's JSON*. The line is checked (one line, ≤180 chars, no numbers outside the ball), saved, and sent as `{type:"commentary"}`.
+- On an LLM error, timeout (3 s) or ungrounded line, a template line built from the ball's fields is used instead. Every ball gets exactly one line.
+- The queue is bounded: if the LLM falls behind, stale balls get the template, so commentary never lags the feed.
+
+**Ask the match** ([ask.ts](server/src/ask.ts), [stats.ts](server/src/stats.ts)):
+1. **Facts sheet:** computed from stored balls. Scores, batters (runs, balls, 4s, 6s, strike rate, how out), bowlers (overs, runs, wickets, economy), extras, biggest over, fall of wickets, partnership, target and required rate.
+2. **Refusals first:** questions about the future ("who will win") or about things the data can't know (careers, records, averages, other matches) are refused before anything else runs.
+3. **Rules:** common questions (top scorer, score, best bowler, a player's figures, run rate, target, sixes, extras, partnership, last wicket) are answered by templates filled from the facts, so they can't invent anything.
+4. **LLM for the rest:** it gets only the facts JSON and the question, wrapped as untrusted text, and must return `{answerable, answer}`.
+5. **Check:** the answer is **rejected** if it has a number or a player-style name ("X. Name") not in the facts. The fan gets a refusal instead.
+6. **No key:** with no LLM configured, Ask still answers everything the rules cover.
+
+**Innings summaries (G2)** ([summary.ts](server/src/summary.ts)): on `innings_end` / `match_end`, 3 highlights are built from the facts (top scorer, best bowler, biggest over or boundaries). The LLM writes a 2-sentence summary under the same number check, with a template as fallback. The result is stored once per innings and broadcast.
+
 ## Design notes
 - **Sequencing.** Each delivery gets `seq` from `UPDATE matches SET last_seq = last_seq + 1 ... RETURNING`, in the same transaction as the insert. The row lock serializes writers, so seq values are gap-free and strictly increasing per match. `seq` never resets, even when the demo match loops (each loop is a new `cycle`).
 - **Self-describing balls.** Every ball stores the innings totals *after* it (`total_runs`, `total_wickets`, `legal_balls`). A client can render the score from any single ball.
@@ -110,6 +133,11 @@ server/src/
   moderation.ts            blocklist + LLM moderation
   ratelimit.ts             sliding-window limiter
   llm.ts                   OpenAI-compatible LLM client with timeouts
+  commentary.ts            per-ball AI commentary worker + templates
+  ask.ts                   Ask the match: refusals, rules, guarded LLM
+  stats.ts                 facts sheet built from stored balls
+  grounding.ts             number guardrail
+  summary.ts               innings summaries + highlights
   hub.ts                   WebSocket hub: rooms, replay + buffer, heartbeat, backpressure
   routes/matches.ts
 server/tests/              unit (engine, scoreboard), contract (supertest), ws (replay, race, 50 clients)

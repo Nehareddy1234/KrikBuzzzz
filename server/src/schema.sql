@@ -73,3 +73,15 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS chat_match_idx ON chat_messages (match_id, id);
+
+-- G2: AI innings summaries (one per innings per loop).
+CREATE TABLE IF NOT EXISTS innings_summaries (
+  match_id   TEXT  NOT NULL REFERENCES matches(id),
+  cycle      INT   NOT NULL,
+  innings    INT   NOT NULL,
+  summary    TEXT  NOT NULL,
+  highlights JSONB NOT NULL,
+  source     TEXT  NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (match_id, cycle, innings)
+);
