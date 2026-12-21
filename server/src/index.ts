@@ -7,6 +7,9 @@ import { Simulator } from './simulator.js';
 import { createApp } from './app.js';
 import { Hub } from './hub.js';
 import { PredictionService } from './predictions.js';
+import { OpenAiCompatibleLlm } from './llm.js';
+import { LayeredModerator } from './moderation.js';
+import { SlidingWindowLimiter } from './ratelimit.js';
 
 const db = await createDb();
 await seedAdmin(db);
@@ -15,10 +18,15 @@ const bus = new MatchBus();
 const demo = new Simulator(db, bus, { matchId: 'demo', intervalMs: config.ballIntervalMs, overs: config.matchOvers });
 await demo.init();
 
+const llm = new OpenAiCompatibleLlm();
 const hub = new Hub(db, bus);
 const predictions = new PredictionService(db, bus);
 await predictions.scorePending('demo');
-const server = createServer(createApp(db, new Map([['demo', demo]]), hub, predictions));
+const server = createServer(createApp(db, new Map([['demo', demo]]), {
+  hub,
+  predictions,
+  chat: { bus, moderator: new LayeredModerator(llm), limiter: new SlidingWindowLimiter(config.chat.rateLimit, config.chat.rateWindowMs) },
+}));
 hub.attach(server);
 
 if (process.env.LOG_BALLS === 'true')
@@ -28,7 +36,7 @@ if (process.env.LOG_BALLS === 'true')
   });
 
 server.listen(config.port, () => {
-  console.log(`Krikbuzz API on :${config.port} (db: ${db.kind}), WebSocket at /ws`);
+  console.log(`Krikbuzz API on :${config.port} (db: ${db.kind}, llm: ${llm.enabled ? config.llm.model : 'off'}), WebSocket at /ws`);
   if (config.simulatorEnabled) demo.start();
 });
 

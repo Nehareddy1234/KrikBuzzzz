@@ -13,4 +13,15 @@ export const config = {
   ballIntervalMs: num(process.env.BALL_INTERVAL_MS, 2500),
   matchOvers: num(process.env.MATCH_OVERS, 20),
   simulatorEnabled: process.env.SIMULATOR_ENABLED !== 'false',
+  llm: {
+    // Any OpenAI-compatible endpoint. Default: Groq. Gemini: https://generativelanguage.googleapis.com/v1beta/openai
+    baseUrl: process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1',
+    apiKey: process.env.LLM_API_KEY || '',
+    model: process.env.LLM_MODEL || 'llama-3.1-8b-instant',
+  },
+  chat: {
+    rateLimit: num(process.env.CHAT_RATE_LIMIT, 5),
+    rateWindowMs: num(process.env.CHAT_RATE_WINDOW_MS, 10_000),
+    maxLength: 280,
+  },
 };

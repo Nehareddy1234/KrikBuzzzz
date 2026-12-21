@@ -59,7 +59,7 @@ beforeAll(async () => {
   sim = new Simulator(db, bus, { matchId: 'demo', intervalMs: 1000, overs: 20 });
   await sim.init();
   hub = new Hub(db, bus, { heartbeatMs: 60_000, replayPageSize: 7 }); // small pages exercise paging
-  server = createServer(createApp(db, new Map([['demo', sim]]), hub));
+  server = createServer(createApp(db, new Map([['demo', sim]]), { hub }));
   hub.attach(server);
   await new Promise<void>((r) => server.listen(0, r));
   base = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;

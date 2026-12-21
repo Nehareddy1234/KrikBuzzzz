@@ -36,7 +36,7 @@ beforeAll(async () => {
   await sim.init();
   svc = new PredictionService(db, bus);
   bus.on('match', (_id, m) => published.push(m));
-  app = createApp(db, new Map([['demo', sim]]), undefined, svc);
+  app = createApp(db, new Map([['demo', sim]]), { predictions: svc });
   for (let i = 0; i < 5; i++) {
     const res = await request(app).post('/api/auth/signup').send({ email: `fan${i}@x.com`, password: 'password123', name: `Fan ${i}` });
     tokens.push(res.body.token);

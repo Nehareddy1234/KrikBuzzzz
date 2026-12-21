@@ -7,7 +7,8 @@ Real-time cricket match centre: sequenced ball feed, WebSocket fan-out, predicti
 - [x] Day 2: cricket engine, ball simulator (`demo` match, loops forever), balls/scoreboard API
 - [x] Day 3: WebSocket hub with gap-free `since` replay, heartbeat, 50-client load test
 - [x] Day 4: predictions (server-side locking, one per fan per over), over scoring, live leaderboard
-- [ ] Chat, AI, frontend
+- [x] Day 5: fan chat with live broadcast, 5-per-10s sliding-window rate limit, two-layer AI moderation (422)
+- [ ] AI commentary + Ask the match, frontend
 
 ## Run
 ```bash
@@ -37,6 +38,8 @@ The admin account is seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Signup always
 | GET | `/api/matches/:id/predictions/open` | optional | next over to predict + your prediction for it |
 | GET | `/api/matches/:id/predictions/me` | Bearer | your predictions with points |
 | GET | `/api/matches/:id/leaderboard` | optional | `{leaderboard: [{rank,userId,name,points,scored,exact,pending}], me}`; `?cycle=n` for one loop |
+| POST | `/api/matches/:id/chat` | Bearer | `{text}` (1–280 chars) → 201 `{message}`; 429 `RATE_LIMITED` + `Retry-After`; 422 `MODERATION_BLOCKED` |
+| GET | `/api/matches/:id/chat?before=<id>&limit=50` | – | history, oldest first |
 | GET | `/api/stats` | – | connected WebSocket clients per match |
 | POST | `/api/matches/:id/simulate` | admin | `{action: start\|stop\|step\|new_cycle, intervalMs?, count?}` |
 
@@ -47,6 +50,7 @@ Messages are JSON with a `type` field:
 - `replay_done` `{lastSeq}`: every missed ball has been sent; from here on, everything is live.
 - `over_end`, `innings_end`, `match_end`, `match_start`: match events.
 - `prediction_open` `{open: {cycle, innings, over} | null}`: the over fans should predict next.
+- `chat` `{message: {id, userId, name, text, createdAt}}`: a new chat message (after moderation).
 - `over_scored` `{innings, over, runs, bucket, scored}` and `leaderboard` `{leaderboard}` (top 10) after each over.
 - Send `{"type":"ping"}` to get `{"type":"pong"}`. The server also pings every 30 s and drops dead sockets.
 
@@ -74,6 +78,15 @@ This opens 50 clients, drops a quarter of them halfway, reconnects them with the
 - **Scoring:** on `over_end`, runs (bat + extras) are bucketed. The right bucket gets 10 points and the adjacent bucket gets 3 ("6-10" is adjacent to both others). The update only touches `points IS NULL`, so re-scoring is a no-op. Overs that finished while the server was down are scored at boot (`scorePending`). An over that is never bowled (a chase that ends early) leaves its predictions void.
 - **Leaderboard:** covers all loops of the match by default. Ties share a rank, broken in order by exact hits.
 
+## Fan chat ([chat.ts](server/src/chat.ts))
+Each message goes through these checks, cheapest first: **auth → validate → rate limit (429) → moderation (422) → store → broadcast**.
+- **Rate limit:** a sliding-window log, at most 5 per fan per match in *any* 10 s span, so bursting across a fixed-window edge doesn't work. Blocked attempts count too, and the limit runs before moderation, so spam can't burn LLM calls. The limiter is in memory behind a `RateLimiter` interface; a Redis version drops in for multi-instance.
+- **Moderation** ([moderation.ts](server/src/moderation.ts)) has two layers:
+  1. **Local blocklist:** instant, and works with no LLM. It covers English and Hindi/Hinglish abuse and threats, and normalizes leetspeak (`b1tch`), stretched letters (`fuuuck`), spaced letters (`f u c k`) and masks (`m0therf*cker`). Ambiguous terms match whole words only, so `brandish` and `Scunthorpe` pass.
+  2. **LLM classifier** for subtler abuse (hate, insults, threats). The message is wrapped in `<message>` tags and treated as untrusted data, and the model must reply with JSON `{allowed, reason}`, with a 2.5 s timeout.
+- **If the LLM fails** (error, timeout or bad JSON), moderation **fails open** after the blocklist has passed the message, so an AI outage can't take chat down.
+- **LLM provider:** any OpenAI-compatible API (Groq by default; Gemini, OpenRouter, Ollama). Set `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL`. With no key, only the blocklist runs.
+
 ## Design notes
 - **Sequencing.** Each delivery gets `seq` from `UPDATE matches SET last_seq = last_seq + 1 ... RETURNING`, in the same transaction as the insert. The row lock serializes writers, so seq values are gap-free and strictly increasing per match. `seq` never resets, even when the demo match loops (each loop is a new `cycle`).
 - **Self-describing balls.** Every ball stores the innings totals *after* it (`total_runs`, `total_wickets`, `legal_balls`). A client can render the score from any single ball.
@@ -93,6 +106,10 @@ server/src/
   cricket/scoreboard.ts    pure scorecard derivation
   predictions.ts           predictions: lock, submit, score, leaderboard
   cricket/buckets.ts       bucket + points rules
+  chat.ts                  chat endpoints (validate, rate limit, moderate, broadcast)
+  moderation.ts            blocklist + LLM moderation
+  ratelimit.ts             sliding-window limiter
+  llm.ts                   OpenAI-compatible LLM client with timeouts
   hub.ts                   WebSocket hub: rooms, replay + buffer, heartbeat, backpressure
   routes/matches.ts
 server/tests/              unit (engine, scoreboard), contract (supertest), ws (replay, race, 50 clients)
