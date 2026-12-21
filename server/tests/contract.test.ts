@@ -1,0 +1,134 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import request from 'supertest';
+import { createDb, type Db } from '../src/db.js';
+import { createApp } from '../src/app.js';
+import { seedAdmin } from '../src/auth.js';
+import { MatchBus } from '../src/events.js';
+import { Simulator } from '../src/simulator.js';
+import { config } from '../src/config.js';
+
+let db: Db;
+let app: ReturnType<typeof createApp>;
+let sim: Simulator;
+const bus = new MatchBus();
+const published: any[] = [];
+let fanToken = '';
+let adminToken = '';
+
+beforeAll(async () => {
+  db = await createDb({ memory: true });
+  await seedAdmin(db);
+  sim = new Simulator(db, bus, { matchId: 'demo', intervalMs: 1000, overs: 2, breakTicks: 0 });
+  await sim.init();
+  bus.on('match', (_id, m) => published.push(m));
+  app = createApp(db, new Map([['demo', sim]]));
+}, 30000);
+
+afterAll(async () => { sim.stop(); await db.close(); });
+
+describe('health', () => {
+  it('GET /api/health', async () => {
+    const res = await request(app).get('/api/health');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok' });
+  });
+});
+
+describe('auth', () => {
+  it('signs up a fan and returns token + user', async () => {
+    const res = await request(app).post('/api/auth/signup').send({ email: 'Fan@Example.com', password: 'password123', name: 'Fan' });
+    expect(res.status).toBe(201);
+    expect(res.body.token).toEqual(expect.any(String));
+    expect(res.body.user).toMatchObject({ email: 'fan@example.com', name: 'Fan', role: 'fan' });
+    expect(res.body.user.password_hash).toBeUndefined();
+    fanToken = res.body.token;
+  });
+
+  it('ignores a role in the signup body', async () => {
+    const res = await request(app).post('/api/auth/signup').send({ email: 'sneaky@example.com', password: 'password123', name: 'S', role: 'admin' });
+    expect(res.body.user.role).toBe('fan');
+  });
+
+  it('rejects duplicate email and bad input', async () => {
+    expect((await request(app).post('/api/auth/signup').send({ email: 'fan@example.com', password: 'password123', name: 'X' })).status).toBe(409);
+    expect((await request(app).post('/api/auth/signup').send({ email: 'nope', password: 'x', name: '' })).status).toBe(400);
+  });
+
+  it('logs in with correct credentials only', async () => {
+    const ok = await request(app).post('/api/auth/login').send({ email: 'fan@example.com', password: 'password123' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.token).toEqual(expect.any(String));
+    expect(ok.body.user.role).toBe('fan');
+    const bad = await request(app).post('/api/auth/login').send({ email: 'fan@example.com', password: 'wrong-password' });
+    expect(bad.status).toBe(401);
+
+    const admin = await request(app).post('/api/auth/login').send({ email: config.adminEmail, password: config.adminPassword });
+    expect(admin.body.user.role).toBe('admin');
+    adminToken = admin.body.token;
+  });
+
+  it('GET /api/auth/me needs a valid bearer token', async () => {
+    expect((await request(app).get('/api/auth/me')).status).toBe(401);
+    expect((await request(app).get('/api/auth/me').set('Authorization', 'Bearer garbage')).status).toBe(401);
+    const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${fanToken}`);
+    expect(me.body.user.email).toBe('fan@example.com');
+  });
+});
+
+describe('matches and balls', () => {
+  it('lists the demo match', async () => {
+    const res = await request(app).get('/api/matches');
+    expect(res.status).toBe(200);
+    expect(res.body.matches.map((m: any) => m.id)).toContain('demo');
+  });
+
+  it('simulate is admin only', async () => {
+    expect((await request(app).post('/api/matches/demo/simulate').send({})).status).toBe(401);
+    expect((await request(app).post('/api/matches/demo/simulate').set('Authorization', `Bearer ${fanToken}`).send({})).status).toBe(403);
+    const res = await request(app).post('/api/matches/demo/simulate').set('Authorization', `Bearer ${adminToken}`).send({ action: 'step', count: 10 });
+    expect(res.status).toBe(200);
+    expect(res.body.balls).toHaveLength(10);
+  });
+
+  it('returns every ball after since, in increasing seq order', async () => {
+    const all = (await request(app).get('/api/matches/demo/balls?since=0')).body.balls;
+    expect(all.length).toBe(10);
+    all.forEach((b: any, i: number) => { expect(b.type).toBe('ball'); expect(b.seq).toBe(i + 1); });
+    const tail = (await request(app).get('/api/matches/demo/balls?since=7')).body.balls;
+    expect(tail.map((b: any) => b.seq)).toEqual([8, 9, 10]);
+    expect((await request(app).get('/api/matches/demo/balls?since=-1')).status).toBe(400);
+    expect((await request(app).get('/api/matches/nope/balls')).status).toBe(404);
+  });
+
+  it('publishes each stored ball on the bus with the same seq', () => {
+    expect(published.filter((m) => m.type === 'ball').map((m) => m.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it('scoreboard agrees with the last ball', async () => {
+    const { body } = await request(app).get('/api/matches/demo/scoreboard');
+    const last = (await request(app).get('/api/matches/demo/balls?since=9')).body.balls[0];
+    expect(body.scoreboard.current.runs).toBe(last.total_runs);
+    expect(body.scoreboard.current.wickets).toBe(last.total_wickets);
+    expect(body.scoreboard.lastSeq).toBe(10);
+  });
+
+  it('loops forever: a finished match starts a new cycle and seq keeps increasing', async () => {
+    // 2-over match: at most ~2 innings * (12 legal + extras) deliveries
+    for (let i = 0; i < 200 && !published.some((m) => m.type === 'match_start'); i++) await sim.step();
+    expect(published.some((m) => m.type === 'innings_end')).toBe(true);
+    expect(published.some((m) => m.type === 'match_end')).toBe(true);
+    expect(published.some((m) => m.type === 'match_start')).toBe(true);
+    const seqs = published.filter((m) => m.type === 'ball').map((m) => m.seq);
+    seqs.forEach((s, i) => expect(s).toBe(i + 1));
+    const { body } = await request(app).get('/api/matches/demo');
+    expect(body.match.cycle).toBe(2);
+  });
+
+  it('a restarted simulator resumes from stored state', async () => {
+    const before = (await request(app).get('/api/matches/demo/scoreboard')).body.scoreboard;
+    const fresh = new Simulator(db, new MatchBus(), { matchId: 'demo', intervalMs: 1000, overs: 2 });
+    await fresh.init();
+    const ball = await fresh.step();
+    expect(ball!.seq).toBe(before.lastSeq + 1);
+  });
+});

@@ -1,0 +1,84 @@
+# Krikbuzz Live
+
+Real-time cricket match centre: sequenced ball feed, WebSocket fan-out, predictions, chat and AI.
+
+## Status
+- [x] Day 1: API skeleton, Postgres schema, auth (JWT, bcrypt), roles `fan` / `admin`
+- [x] Day 2: cricket engine, ball simulator (`demo` match, loops forever), balls/scoreboard API
+- [x] Day 3: WebSocket hub with gap-free `since` replay, heartbeat, 50-client load test
+- [ ] Predictions, chat, AI, frontend
+
+## Run
+```bash
+cd server
+cp .env.example .env
+npm install
+npm run dev        # http://localhost:4000
+npm test
+```
+No database setup is needed: with `DATABASE_URL` empty, the server uses embedded **PGlite** (real Postgres in WASM, data in `server/.pgdata`).
+For real Postgres, run `docker compose up -d` and set `DATABASE_URL=postgres://krikbuzz:krikbuzz@localhost:5432/krikbuzz`.
+
+The admin account is seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Signup always creates a `fan`, whatever the body says.
+
+## API (so far)
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/api/health` | – | `{ "status": "ok" }` |
+| POST | `/api/auth/signup` | – | `{email,password,name}` → `{token,user}` (201) |
+| POST | `/api/auth/login` | – | `{email,password}` → `{token,user}` |
+| GET | `/api/auth/me` | Bearer | current user |
+| GET | `/api/matches` | – | list matches |
+| GET | `/api/matches/:id` | – | one match |
+| GET | `/api/matches/:id/balls?since=<seq>` | – | `{ balls }` with `seq > since`, ascending |
+| GET | `/api/matches/:id/scoreboard` | – | derived scorecard for the current loop |
+| GET | `/api/stats` | – | connected WebSocket clients per match |
+| POST | `/api/matches/:id/simulate` | admin | `{action: start\|stop\|step\|new_cycle, intervalMs?, count?}` |
+
+## WebSocket: `/ws?matchId=<id>&since=<seq>`
+Messages are JSON with a `type` field:
+- `hello` `{matchId, since}`, sent first.
+- `ball`: one delivery, with a strictly increasing integer `seq` (same shape as the REST balls).
+- `replay_done` `{lastSeq}`: every missed ball has been sent; from here on, everything is live.
+- `over_end`, `innings_end`, `match_end`, `match_start`: match events.
+- Send `{"type":"ping"}` to get `{"type":"pong"}`. The server also pings every 30 s and drops dead sockets.
+
+If `since` is omitted, the client gets the current loop of the match. A `since` ahead of the server is clamped.
+
+### How a reconnecting fan gets missed balls ([hub.ts](server/src/hub.ts))
+1. The socket **joins the match room first**, in replay mode: live balls published from now on are buffered, not sent.
+2. The server reads `seq > since` from the DB in pages and sends the balls in order.
+3. It flushes the buffer, skipping any ball with `seq <=` the last one sent (already covered by the replay).
+4. It flips to live. Node is single-threaded, so nothing can slip in between the flush and the flip.
+
+Joining before the DB read closes the gap where a ball commits after the read but before the subscribe. The dedupe-by-seq in step 3 removes the overlap. Each message is serialized once per broadcast, and a socket whose send buffer exceeds 1 MB is dropped, so one slow phone can't stall the room.
+
+### Load test
+```bash
+cd server
+npm run loadtest -- http://localhost:4000 50 30   # or your deployed URL
+```
+This opens 50 clients, drops a quarter of them halfway, reconnects them with their last seq, then checks every client got every ball exactly once, in order. Local result: 50/50 OK, fan-out spread p95 8 ms, publish-to-receipt p95 13 ms.
+
+## Design notes
+- **Sequencing.** Each delivery gets `seq` from `UPDATE matches SET last_seq = last_seq + 1 ... RETURNING`, in the same transaction as the insert. The row lock serializes writers, so seq values are gap-free and strictly increasing per match. `seq` never resets, even when the demo match loops (each loop is a new `cycle`).
+- **Self-describing balls.** Every ball stores the innings totals *after* it (`total_runs`, `total_wickets`, `legal_balls`). A client can render the score from any single ball.
+- **Overs count legal balls only.** Wides and no-balls add runs, but `is_legal=false` and they don't advance `ball_in_over`.
+- **The engine is a pure fold over deliveries** (`server/src/cricket/engine.ts`). After a restart, the simulator rebuilds state by replaying the stored balls of the current cycle.
+- **Publish after commit.** The simulator publishes a ball on the in-process bus only after its DB write commits. The WebSocket hub (day 3) subscribes to this bus.
+
+## Layout
+```
+server/src/
+  app.ts, index.ts         express app + boot (seed admin, start simulator)
+  db.ts, schema.sql        pg / PGlite adapter, idempotent schema
+  auth.ts                  signup/login, requireAuth, requireRole
+  simulator.ts             ticks the demo match, persists + publishes balls
+  balls.ts                 ball queries (ballsSince = replay primitive)
+  cricket/engine.ts        pure ball generator / state machine
+  cricket/scoreboard.ts    pure scorecard derivation
+  hub.ts                   WebSocket hub: rooms, replay + buffer, heartbeat, backpressure
+  routes/matches.ts
+server/tests/              unit (engine, scoreboard), contract (supertest), ws (replay, race, 50 clients)
+server/scripts/loadtest.ts load + reconnect test against any URL
+```
