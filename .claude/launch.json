@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "krikbuzz",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "server", "start"],
+      "env": { "PORT": "4000", "BALL_INTERVAL_MS": "1500", "MATCH_OVERS": "5" },
+      "port": 4000
+    }
+  ]
+}

@@ -12,6 +12,7 @@ export const config = {
   adminPassword: process.env.ADMIN_PASSWORD || 'admin12345',
   ballIntervalMs: num(process.env.BALL_INTERVAL_MS, 2500),
   matchOvers: num(process.env.MATCH_OVERS, 20),
+  webDist: process.env.WEB_DIST || new URL('../../web/dist', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
   simulatorEnabled: process.env.SIMULATOR_ENABLED !== 'false',
   llm: {
     // Any OpenAI-compatible endpoint. Default: Groq. Gemini: https://generativelanguage.googleapis.com/v1beta/openai

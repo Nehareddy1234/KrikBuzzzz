@@ -1,5 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
+import { existsSync } from 'node:fs';
+import { config } from './config.js';
 import type { Db } from './db.js';
 import { authRouter } from './auth.js';
 import { matchesRouter } from './routes/matches.js';
@@ -36,6 +38,9 @@ export function createApp(db: Db, sims: Map<string, Simulator>, { hub, predictio
   app.use('/api/matches', summaryRouter(db));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
+
+  // Serve the built web app (one deploy for API + UI). The UI uses hash routes, so / is enough.
+  if (existsSync(config.webDist)) app.use(express.static(config.webDist, { maxAge: '1h', index: 'index.html' }));
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });
     console.error(err);

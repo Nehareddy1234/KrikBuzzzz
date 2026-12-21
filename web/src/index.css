@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --color-pitch-950: #070d1a;
+  --color-pitch-900: #0b1220;
+  --color-pitch-800: #131c2e;
+  --color-pitch-700: #1d2940;
+  --color-pitch-600: #2a3a57;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html { color-scheme: dark; }
+body {
+  @apply bg-pitch-950 text-slate-100 antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Visible keyboard focus everywhere, never for mouse clicks. */
+:focus-visible { @apply outline-2 outline-offset-2 outline-amber-400; }
+
+.sr-only-focusable:not(:focus) { @apply sr-only; }
+
+@keyframes pop { from { transform: scale(.6); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+@keyframes fade-in { from { opacity: 0; transform: translateY(-4px) } to { opacity: 1; transform: none } }
+.animate-pop { animation: pop .25s ease-out; }
+.animate-fade-in { animation: fade-in .3s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

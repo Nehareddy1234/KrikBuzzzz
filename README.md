@@ -9,16 +9,19 @@ Real-time cricket match centre: sequenced ball feed, WebSocket fan-out, predicti
 - [x] Day 4: predictions (server-side locking, one per fan per over), over scoring, live leaderboard
 - [x] Day 5: fan chat with live broadcast, 5-per-10s sliding-window rate limit, two-layer AI moderation (422)
 - [x] Day 6: AI commentary per ball (non-blocking), grounded "Ask the match", innings summaries with 3 highlights (G2)
-- [ ] Frontend
+- [x] Day 7: mobile-first React frontend (live scoreboard, feed, scorecard, predict, leaderboard, chat, Ask with voice)
+- [ ] Deploy, Redis scale-out (G1), PWA
 
 ## Run
 ```bash
 cd server
 cp .env.example .env
 npm install
-npm run dev        # http://localhost:4000
+npm run build:web  # builds web/ into web/dist, which the API serves at /
+npm run dev        # http://localhost:4000 (API + UI + WebSocket)
 npm test
 ```
+For frontend development with hot reload, run `cd web && npm install && npm run dev` (http://localhost:5173). It proxies `/api` and `/ws` to :4000.
 No database setup is needed: with `DATABASE_URL` empty, the server uses embedded **PGlite** (real Postgres in WASM, data in `server/.pgdata`).
 For real Postgres, run `docker compose up -d` and set `DATABASE_URL=postgres://krikbuzz:krikbuzz@localhost:5432/krikbuzz`.
 
@@ -110,6 +113,21 @@ Each message goes through these checks, cheapest first: **auth → validate → 
 
 **Innings summaries (G2)** ([summary.ts](server/src/summary.ts)): on `innings_end` / `match_end`, 3 highlights are built from the facts (top scorer, best bowler, biggest over or boundaries). The LLM writes a 2-sentence summary under the same number check, with a template as fallback. The result is stored once per innings and broadcast.
 
+## Frontend ([web/](web/src))
+React 19 + Vite + Tailwind, mobile-first. It's a single page with hash routes: `#/match/demo/{live,card,predict,board,chat,ask}`.
+- **Live state** ([useMatch.ts](web/src/lib/useMatch.ts)): one WebSocket per match.
+  - The first connect has no `since`; each reconnect sends the last seq seen. The reducer drops any ball with `seq <=` that, so replay overlaps are harmless.
+  - Reconnects use exponential backoff with jitter. A watchdog drops the socket after 15 s of silence, and the client reconnects at once when the browser comes back online.
+  - After a replay, it re-fetches chat and leaderboard so it catches up on those too.
+- **Same scoreboard code as the server:** the client imports `server/src/cricket/scoreboard.ts` and derives the card from the balls it holds. No request per ball, and the UI can't disagree with the server.
+- **States:** skeletons while loading, an empty state on every tab, error boxes with retry, a connection pill (Connecting / Catching up / Live / Reconnecting / Offline), 422/429 messages in chat with a countdown, and a locked state in Predict.
+- **Accessibility:**
+  - Skip link, visible focus rings, labelled inputs, and WAI-ARIA tabs (arrow keys, Home, End).
+  - Score changes are announced through an `aria-live` region, and chat is a `role="log"`.
+  - Tables have captions and `scope` headers.
+  - `prefers-reduced-motion` turns animations off.
+- **Bonus:** voice "Ask the match" through the Web Speech API (the mic shows only where the browser supports it).
+
 ## Design notes
 - **Sequencing.** Each delivery gets `seq` from `UPDATE matches SET last_seq = last_seq + 1 ... RETURNING`, in the same transaction as the insert. The row lock serializes writers, so seq values are gap-free and strictly increasing per match. `seq` never resets, even when the demo match loops (each loop is a new `cycle`).
 - **Self-describing balls.** Every ball stores the innings totals *after* it (`total_runs`, `total_wickets`, `legal_balls`). A client can render the score from any single ball.
@@ -140,6 +158,7 @@ server/src/
   summary.ts               innings summaries + highlights
   hub.ts                   WebSocket hub: rooms, replay + buffer, heartbeat, backpressure
   routes/matches.ts
+web/src/                   React app: lib/ (api, auth, useMatch), tabs/, components/
 server/tests/              unit (engine, scoreboard), contract (supertest), ws (replay, race, 50 clients)
 server/scripts/loadtest.ts load + reconnect test against any URL
 ```
