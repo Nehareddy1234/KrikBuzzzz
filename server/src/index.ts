@@ -6,6 +6,7 @@ import { MatchBus } from './events.js';
 import { Simulator } from './simulator.js';
 import { createApp } from './app.js';
 import { Hub } from './hub.js';
+import { PredictionService } from './predictions.js';
 
 const db = await createDb();
 await seedAdmin(db);
@@ -15,7 +16,9 @@ const demo = new Simulator(db, bus, { matchId: 'demo', intervalMs: config.ballIn
 await demo.init();
 
 const hub = new Hub(db, bus);
-const server = createServer(createApp(db, new Map([['demo', demo]]), hub));
+const predictions = new PredictionService(db, bus);
+await predictions.scorePending('demo');
+const server = createServer(createApp(db, new Map([['demo', demo]]), hub, predictions));
 hub.attach(server);
 
 if (process.env.LOG_BALLS === 'true')

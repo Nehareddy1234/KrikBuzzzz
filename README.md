@@ -6,7 +6,8 @@ Real-time cricket match centre: sequenced ball feed, WebSocket fan-out, predicti
 - [x] Day 1: API skeleton, Postgres schema, auth (JWT, bcrypt), roles `fan` / `admin`
 - [x] Day 2: cricket engine, ball simulator (`demo` match, loops forever), balls/scoreboard API
 - [x] Day 3: WebSocket hub with gap-free `since` replay, heartbeat, 50-client load test
-- [ ] Predictions, chat, AI, frontend
+- [x] Day 4: predictions (server-side locking, one per fan per over), over scoring, live leaderboard
+- [ ] Chat, AI, frontend
 
 ## Run
 ```bash
@@ -32,6 +33,10 @@ The admin account is seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Signup always
 | GET | `/api/matches/:id` | – | one match |
 | GET | `/api/matches/:id/balls?since=<seq>` | – | `{ balls }` with `seq > since`, ascending |
 | GET | `/api/matches/:id/scoreboard` | – | derived scorecard for the current loop |
+| POST | `/api/matches/:id/predictions` | Bearer | `{innings, over, bucket: "0-5"\|"6-10"\|"11+"}` → 201; 409 `ALREADY_PREDICTED` / `PREDICTION_LOCKED` |
+| GET | `/api/matches/:id/predictions/open` | optional | next over to predict + your prediction for it |
+| GET | `/api/matches/:id/predictions/me` | Bearer | your predictions with points |
+| GET | `/api/matches/:id/leaderboard` | optional | `{leaderboard: [{rank,userId,name,points,scored,exact,pending}], me}`; `?cycle=n` for one loop |
 | GET | `/api/stats` | – | connected WebSocket clients per match |
 | POST | `/api/matches/:id/simulate` | admin | `{action: start\|stop\|step\|new_cycle, intervalMs?, count?}` |
 
@@ -41,6 +46,8 @@ Messages are JSON with a `type` field:
 - `ball`: one delivery, with a strictly increasing integer `seq` (same shape as the REST balls).
 - `replay_done` `{lastSeq}`: every missed ball has been sent; from here on, everything is live.
 - `over_end`, `innings_end`, `match_end`, `match_start`: match events.
+- `prediction_open` `{open: {cycle, innings, over} | null}`: the over fans should predict next.
+- `over_scored` `{innings, over, runs, bucket, scored}` and `leaderboard` `{leaderboard}` (top 10) after each over.
 - Send `{"type":"ping"}` to get `{"type":"pong"}`. The server also pings every 30 s and drops dead sockets.
 
 If `since` is omitted, the client gets the current loop of the match. A `since` ahead of the server is clamped.
@@ -60,6 +67,13 @@ npm run loadtest -- http://localhost:4000 50 30   # or your deployed URL
 ```
 This opens 50 clients, drops a quarter of them halfway, reconnects them with their last seq, then checks every client got every ball exactly once, in order. Local result: 50/50 OK, fan-out spread p95 8 ms, publish-to-receipt p95 13 ms.
 
+## Predictions ([predictions.ts](server/src/predictions.ts))
+- **Open:** any over of the current loop that has had no delivery yet. Overs are 1-based, and a wide counts as the over starting. Once innings 1 ends, its remaining overs close.
+- **Locked on the server:** the check runs in a transaction that takes the match row lock (`SELECT ... FOR UPDATE`). The simulator takes the same lock to insert a ball, so a prediction can't sneak in after the over's first ball.
+- **No double predictions:** a `UNIQUE (user_id, match_id, cycle, innings, over)` constraint backs this, so it holds under concurrent requests (tested with 10 parallel submits).
+- **Scoring:** on `over_end`, runs (bat + extras) are bucketed. The right bucket gets 10 points and the adjacent bucket gets 3 ("6-10" is adjacent to both others). The update only touches `points IS NULL`, so re-scoring is a no-op. Overs that finished while the server was down are scored at boot (`scorePending`). An over that is never bowled (a chase that ends early) leaves its predictions void.
+- **Leaderboard:** covers all loops of the match by default. Ties share a rank, broken in order by exact hits.
+
 ## Design notes
 - **Sequencing.** Each delivery gets `seq` from `UPDATE matches SET last_seq = last_seq + 1 ... RETURNING`, in the same transaction as the insert. The row lock serializes writers, so seq values are gap-free and strictly increasing per match. `seq` never resets, even when the demo match loops (each loop is a new `cycle`).
 - **Self-describing balls.** Every ball stores the innings totals *after* it (`total_runs`, `total_wickets`, `legal_balls`). A client can render the score from any single ball.
@@ -77,6 +91,8 @@ server/src/
   balls.ts                 ball queries (ballsSince = replay primitive)
   cricket/engine.ts        pure ball generator / state machine
   cricket/scoreboard.ts    pure scorecard derivation
+  predictions.ts           predictions: lock, submit, score, leaderboard
+  cricket/buckets.ts       bucket + points rules
   hub.ts                   WebSocket hub: rooms, replay + buffer, heartbeat, backpressure
   routes/matches.ts
 server/tests/              unit (engine, scoreboard), contract (supertest), ws (replay, race, 50 clients)
