@@ -19,6 +19,11 @@ export interface Llm {
   complete(req: LlmRequest): Promise<string>;
 }
 
+/** HTTP 429 from the provider. `retryAfterMs` is how long it asked us to wait. */
+export class LlmRateLimitError extends Error {
+  constructor(message: string, readonly retryAfterMs: number) { super(message); }
+}
+
 export class OpenAiCompatibleLlm implements Llm {
   constructor(
     private baseUrl = config.llm.baseUrl,
@@ -46,6 +51,10 @@ export class OpenAiCompatibleLlm implements Llm {
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if (res.status === 429) {
+      const secs = Number(res.headers.get('retry-after'));
+      throw new LlmRateLimitError(`LLM HTTP 429: ${(await res.text()).slice(0, 400)}`, secs > 0 ? secs * 1000 : 30_000);
+    }
     if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const body: any = await res.json();
     const text = body?.choices?.[0]?.message?.content;

@@ -96,7 +96,7 @@ Ranked by what would fail first, with the fix for each.
    - **Fix:** keep a Redis `ZINCRBY` sorted set per match and broadcast only the top 10. Each fan gets their own rank on request.
 4. **Prediction writes in the last seconds before an over.** That is a burst of inserts against one hot match row lock (`FOR UPDATE`).
    - **Fix:** check the lock against an in-memory "current over" published by the leader, and use the DB unique constraint as the only write-time guard. Alternatively, queue the inserts.
-5. **LLM limits.** Commentary is one call per ball, which is fine. Moderation and Ask scale with fans.
+5. **LLM limits.** Commentary is a few batched calls a minute however many fans there are. Moderation and Ask scale with fans.
    - **Fix:** the blocklist already runs first, and Ask's rule answers need no LLM. Add a cache keyed by `(question, lastSeq)`, per-user quotas (already present), and a moderation queue that drops to blocklist-only under load. All of these fail open or refuse instead of blocking the feed.
 6. **Postgres connections.** Each instance has a pool of 10. At 10 instances, put PgBouncer in front.
 
@@ -172,7 +172,9 @@ Each message goes through these checks, cheapest first: **auth → validate → 
 **Guardrail** ([grounding.ts](server/src/grounding.ts)): every number in AI output must appear in the data the model was given. Otherwise the output is thrown away.
 
 **Commentary** ([commentary.ts](server/src/commentary.ts)):
-- The ball is published first, with `commentary: null`. A worker then asks the LLM for one line, giving it *only that ball's JSON*. The line is checked (one line, ≤180 chars, no numbers outside the ball), saved, and sent as `{type:"commentary"}`.
+- The ball is published first, with `commentary: null`. A worker then asks the LLM for one line per ball. Each line is checked against its own ball (≤180 chars, no outside numbers, no boundary, wicket or player from another ball), saved, and sent as `{type:"commentary"}`.
+- Balls are batched to fit the provider's request limit: at most `LLM_COMMENTARY_RPM` (default 4) calls a minute, up to 8 balls each. AI lines therefore arrive up to about 15 s after the ball. The rest of the limit is left for Ask and moderation.
+- After a 429 the worker waits as long as the provider asks. While waiting, or when nobody is connected, balls get the template and use no quota.
 - On an LLM error, timeout (3 s) or ungrounded line, a template line built from the ball's fields is used instead. Every ball gets exactly one line.
 - The queue is bounded: if the LLM falls behind, stale balls get the template, so commentary never lags the feed.
 

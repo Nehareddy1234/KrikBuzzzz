@@ -5,9 +5,10 @@ import { createApp } from '../src/app.js';
 import { MatchBus } from '../src/events.js';
 import { Simulator } from '../src/simulator.js';
 import type { Llm, LlmRequest } from '../src/llm.js';
+import { LlmRateLimitError } from '../src/llm.js';
 import type { ApiBall } from '../src/balls.js';
 import { allowedNumbers, numbersIn, ungroundedNumbers } from '../src/grounding.js';
-import { CommentaryWorker, acceptLine, templateLine } from '../src/commentary.js';
+import { CommentaryWorker, acceptLine, parseBatch, templateLine } from '../src/commentary.js';
 import { AskService, REFUSAL, answerByRules } from '../src/ask.js';
 import { InningsSummaryService, highlightsFor } from '../src/summary.js';
 import { loadFacts } from '../src/stats.js';
@@ -56,6 +57,54 @@ describe('commentary lines', () => {
   });
 });
 
+describe('batched commentary', () => {
+  const a = ball({ seq: 1 });
+  const dot = ball({ seq: 2, batter: 'A. Kulkarni', runs_bat: 0 });
+
+  it('matches lines to balls and drops wrong, mixed-up or unknown ones', () => {
+    expect([...parseBatch('1|Iyer finds the rope for four!\n2|Pillai keeps Kulkarni quiet.\n9|Who is this?', [a, dot])])
+      .toEqual([[1, 'Iyer finds the rope for four!'], [2, 'Pillai keeps Kulkarni quiet.']]);
+    expect(parseBatch('2|Kulkarni smashes a four!', [a, dot]).size).toBe(0); // ball 1's boundary
+    expect(parseBatch('2|Iyer defends solidly.', [a, dot]).size).toBe(0); // ball 1's batter
+    expect(parseBatch('2|Kulkarni is OUT!', [a, dot]).size).toBe(0);
+  });
+
+  /** A worker over a fake DB: feed balls in, read published commentary out. */
+  const rig = (llm: Llm, opts = {}) => {
+    const bus = new MatchBus();
+    const out: any[] = [];
+    bus.on('match', (_id, m) => { if (m.type === 'commentary') out.push(m); });
+    const worker = new CommentaryWorker({ query: async () => ({ rows: [{}] }) } as unknown as Db, bus, llm, opts);
+    return { out, worker, bowl: (seq: number) => bus.publish('demo', ball({ seq }) as any) };
+  };
+  const echo = () => new FakeLlm((r) => JSON.parse(r.user).map((b: any) => `${b.id}|${b.batter} finds the rope.`).join('\n'));
+
+  it('covers every ball with few requests', async () => {
+    const llm = echo();
+    const { out, worker, bowl } = rig(llm, { minGapMs: 100 });
+    for (let s = 1; s <= 6; s++) bowl(s);
+    await worker.idle();
+    expect(llm.calls).toHaveLength(2); // ball 1 at once, 2-6 together after the gap
+    expect(out.map((m) => [m.seq, m.source])).toEqual([1, 2, 3, 4, 5, 6].map((s) => [s, 'llm']));
+  });
+
+  it('stops calling the provider for as long as a 429 asks, using templates', async () => {
+    const llm = new FakeLlm(() => { throw new LlmRateLimitError('429', 60_000); });
+    const { out, worker, bowl } = rig(llm);
+    for (let s = 1; s <= 4; s++) { bowl(s); await worker.idle(); }
+    expect(llm.calls).toHaveLength(1);
+    expect(out.map((m) => m.source)).toEqual(Array(4).fill('template'));
+  });
+
+  it('spends no quota when nobody is watching', async () => {
+    const llm = echo();
+    const { out, worker, bowl } = rig(llm, { hasAudience: () => false });
+    bowl(1); await worker.idle();
+    expect(llm.calls).toHaveLength(0);
+    expect(out[0].source).toBe('template');
+  });
+});
+
 describe('AI on a live match', () => {
   let db: Db;
   let sim: Simulator;
@@ -65,8 +114,7 @@ describe('AI on a live match', () => {
   const llm = new FakeLlm(async (req) => {
     if (llmMode === 'fail') throw new Error('503');
     if (llmMode === 'slow') await new Promise((r) => setTimeout(r, 300));
-    const b = JSON.parse(req.user);
-    return llmMode === 'invent' ? `${b.batter} brings up 100 in style!` : `${b.bowler} to ${b.batter}, score now ${b.score_after}.`;
+    return JSON.parse(req.user).map((b: any) => `${b.id}|${llmMode === 'invent' ? `${b.batter} brings up 100 in style!` : `${b.bowler} to ${b.batter}, score now ${b.score_after}.`}`).join('\n');
   });
   let worker: CommentaryWorker;
 

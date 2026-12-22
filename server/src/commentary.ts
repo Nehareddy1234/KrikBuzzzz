@@ -1,6 +1,6 @@
 import type { Db } from './db.js';
 import type { MatchBus, MatchMessage } from './events.js';
-import type { Llm } from './llm.js';
+import { LlmRateLimitError, type Llm } from './llm.js';
 import type { ApiBall } from './balls.js';
 import { numbersIn } from './grounding.js';
 
@@ -45,33 +45,69 @@ export function templateLine(b: ApiBall): string {
   }
 }
 
-const SYSTEM = `You are a lively T20 cricket commentator. Write ONE line of commentary (max 20 words) for the delivery in the JSON.
-Use ONLY facts in the JSON: these names, these runs, this score. Do not invent stats, records, milestones, fielders, shot locations claimed as fact, or history.
-No hashtags, no emojis, no quotes. Output the line only.`;
+const SYSTEM = `You are a lively T20 cricket commentator. The input is a JSON list of deliveries, each with an "id".
+For EACH delivery write one line of commentary (max 20 words), formatted exactly as: id|commentary
+Use ONLY facts from that delivery's own JSON: its names, its runs, its score. Never mix deliveries. Do not invent stats, records, milestones, fielders, shot locations claimed as fact, or history.
+No hashtags, no emojis, no quotes. Output only these lines.`;
 
-/** Accept a model line only if it is one short line and every number in it appears in the ball data. */
+/** Accept a model line only if it is one short line whose numbers and big events match the ball. */
 export function acceptLine(line: string, b: ApiBall): string | null {
   const clean = line.replace(/^["'\s]+|["'\s]+$/g, '').split('\n')[0].trim();
   if (!clean || clean.length > 180) return null;
   const allowed = numbersIn(JSON.stringify(ballFacts(b)));
   for (const n of numbersIn(clean)) if (!allowed.has(n)) return null;
+  // Numbers written as words, and wickets, must match this ball too.
+  if (/\bfour\b/i.test(clean) && b.runs_bat !== 4 && b.extras !== 4) return null;
+  if (/\bsix\b/i.test(clean) && b.runs_bat !== 6) return null;
+  if (!b.is_wicket && (/\bOUT\b/.test(clean) || /\b(wicket|dismissed|bowled him|caught|stumped|lbw)\b/i.test(clean))) return null;
   return clean;
 }
 
-export interface CommentaryOptions { concurrency?: number; maxQueue?: number; timeoutMs?: number }
+const surname = (name: string) => name.split(' ').pop()!.toLowerCase();
+
+/** Splits an "id|line" reply into checked lines by seq. A line naming a player from another ball is dropped. */
+export function parseBatch(reply: string, batch: ApiBall[]): Map<number, string> {
+  const names = (b: ApiBall) => [b.bowler, b.batter, b.dismissed].filter((x): x is string => Boolean(x)).map(surname);
+  const everyone = new Set(batch.flatMap(names));
+  const out = new Map<number, string>();
+  for (const raw of reply.split('\n')) {
+    const m = raw.match(/^\W*(\d+)\s*\|\s*(.+)$/);
+    const b = m && batch.find((x) => x.seq === Number(m[1]));
+    if (!m || !b || out.has(b.seq)) continue;
+    const line = acceptLine(m[2], b);
+    const own = new Set(names(b));
+    const words = new Set(line?.toLowerCase().match(/[a-z]+/g) ?? []);
+    if (line && ![...everyone].some((n) => !own.has(n) && words.has(n))) out.set(b.seq, line);
+  }
+  return out;
+}
+
+export interface CommentaryOptions {
+  maxBatch?: number;
+  maxQueue?: number;
+  timeoutMs?: number;
+  /** Minimum time between LLM calls. Balls bowled meanwhile share the next call. */
+  minGapMs?: number;
+  /** False when nobody is watching: those balls get the template and cost no quota. */
+  hasAudience?: () => boolean;
+}
 
 /**
  * One commentary line per ball, generated after the ball is already live (never blocks the feed).
- * Bounded queue: if the LLM falls behind, the oldest pending balls get the template line instead.
+ * Balls are batched so AI covers every ball within the provider's request limit. Whenever the LLM
+ * is off, rate limited, wrong or too far behind, balls get the template line instead.
  */
 export class CommentaryWorker {
   private queue: ApiBall[] = [];
-  private active = 0;
+  private busy = false;
+  private timer: NodeJS.Timeout | null = null;
+  private nextCallAt = 0;
+  private pausedUntil = 0;
   private idleWaiters: Array<() => void> = [];
   private readonly opts: Required<CommentaryOptions>;
 
   constructor(private db: Db, private bus: MatchBus, private llm: Llm | null, opts: CommentaryOptions = {}) {
-    this.opts = { concurrency: 2, maxQueue: 20, timeoutMs: 3000, ...opts };
+    this.opts = { maxBatch: 8, maxQueue: 20, timeoutMs: 8000, minGapMs: 0, hasAudience: () => true, ...opts };
     bus.on('match', (_id: string, msg: MatchMessage) => {
       if (msg.type === 'ball') this.enqueue(msg as unknown as ApiBall);
     });
@@ -87,35 +123,46 @@ export class CommentaryWorker {
   }
 
   private pump() {
-    while (this.active < this.opts.concurrency && this.queue.length) {
-      const b = this.queue.shift()!;
-      this.active++;
-      void this.generate(b).finally(() => {
-        this.active--;
-        this.pump();
-        if (!this.active && !this.queue.length) this.idleWaiters.splice(0).forEach((f) => f());
-      });
+    if (this.busy || !this.queue.length) return;
+    const now = Date.now();
+    const useLlm = Boolean(this.llm?.enabled) && now >= this.pausedUntil && this.opts.hasAudience();
+    if (useLlm && now < this.nextCallAt) {
+      this.timer ??= setTimeout(() => { this.timer = null; this.pump(); }, this.nextCallAt - now).unref();
+      return;
     }
+    const batch = this.queue.splice(0, useLlm ? this.opts.maxBatch : this.queue.length);
+    if (useLlm) this.nextCallAt = now + this.opts.minGapMs;
+    this.busy = true;
+    void this.generate(batch, useLlm).finally(() => {
+      this.busy = false;
+      this.pump();
+      if (!this.busy && !this.queue.length) this.idleWaiters.splice(0).forEach((f) => f());
+    });
   }
 
   /** Resolves when nothing is queued or in flight (for tests and graceful shutdown). */
   idle() {
-    return !this.active && !this.queue.length ? Promise.resolve() : new Promise<void>((r) => this.idleWaiters.push(r));
+    return !this.busy && !this.queue.length ? Promise.resolve() : new Promise<void>((r) => this.idleWaiters.push(r));
   }
 
-  private async generate(b: ApiBall) {
-    if (this.llm?.enabled) {
+  private async generate(batch: ApiBall[], useLlm: boolean) {
+    let lines = new Map<number, string>();
+    if (useLlm) {
       try {
-        const reply = await this.llm.complete({
-          system: SYSTEM, user: JSON.stringify(ballFacts(b)), maxTokens: 60, temperature: 0.8, timeoutMs: this.opts.timeoutMs,
+        const reply = await this.llm!.complete({
+          system: SYSTEM, user: JSON.stringify(batch.map((b) => ({ id: b.seq, ...ballFacts(b) }))),
+          maxTokens: 45 * batch.length, temperature: 0.8, timeoutMs: this.opts.timeoutMs,
         });
-        const line = acceptLine(reply, b);
-        if (line) return this.finish(b, line, 'llm');
+        lines = parseBatch(reply, batch);
       } catch (e) {
+        if (e instanceof LlmRateLimitError) this.pausedUntil = Date.now() + Math.min(e.retryAfterMs, 10 * 60_000);
         console.warn('[commentary] LLM failed, using template:', (e as Error).message);
       }
     }
-    return this.finish(b, templateLine(b), 'template');
+    for (const b of batch) {
+      const line = lines.get(b.seq);
+      await this.finish(b, line ?? templateLine(b), line ? 'llm' : 'template');
+    }
   }
 
   private async finish(b: ApiBall, text: string, source: 'llm' | 'template') {

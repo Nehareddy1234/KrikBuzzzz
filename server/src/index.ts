@@ -43,7 +43,11 @@ if (config.redisUrl) {
 const llm = new OpenAiCompatibleLlm();
 const hub = new Hub(db, bus);
 const predictions = new PredictionService(db, bus);
-new CommentaryWorker(db, bus, llm);
+new CommentaryWorker(db, bus, llm, {
+  minGapMs: 60_000 / config.llm.commentaryRpm,
+  // Don't spend AI quota on an empty room. With Redis, fans may be on another instance, so assume someone is.
+  hasAudience: () => Boolean(config.redisUrl) || hub.stats().clients > 0,
+});
 new InningsSummaryService(db, bus, llm);
 await predictions.scorePending('demo');
 const server = createServer(createApp(db, new Map([['demo', demo]]), {

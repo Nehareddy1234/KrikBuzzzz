@@ -20,6 +20,8 @@ export const config = {
     baseUrl: process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1',
     apiKey: process.env.LLM_API_KEY || '',
     model: process.env.LLM_MODEL || 'openai/gpt-oss-20b',
+    // Commentary's share of the provider's requests-per-minute limit; the rest is left for Ask and moderation.
+    commentaryRpm: Math.max(0.1, num(process.env.LLM_COMMENTARY_RPM, 4)),
   },
   chat: {
     rateLimit: num(process.env.CHAT_RATE_LIMIT, 5),
