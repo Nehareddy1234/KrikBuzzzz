@@ -3,7 +3,7 @@ import type { Db } from './db.js';
 import type { MatchBus, MatchMessage } from './events.js';
 import type { Llm } from './llm.js';
 import { ballsForCycle } from './balls.js';
-import { buildFacts, type InningsFacts } from './stats.js';
+import { buildFacts, n, type InningsFacts } from './stats.js';
 import { allowedNumbers, ungroundedNumbers } from './grounding.js';
 
 /** Up to 3 highlights, built straight from the facts (grounded by construction). */
@@ -11,12 +11,12 @@ export function highlightsFor(i: InningsFacts): string[] {
   const out: string[] = [];
   if (i.topScorer) {
     const b = i.batters.find((x) => x.name === i.topScorer!.name)!;
-    out.push(`${b.name} top-scored with ${b.runs} off ${b.balls} balls (${b.fours} fours, ${b.sixes} sixes).`);
+    out.push(`${b.name} top-scored with ${b.runs} off ${b.balls} balls (${n(b.fours, 'four')}, ${n(b.sixes, 'six', 'sixes')}).`);
   }
   if (i.bestBowler && i.bestBowler.wickets > 0)
     out.push(`${i.bestBowler.name} led the attack with ${i.bestBowler.wickets}/${i.bestBowler.runs} from ${i.bestBowler.overs} overs.`);
   if (i.biggestOver) out.push(`The biggest over was over ${i.biggestOver.over}, bowled by ${i.biggestOver.bowler}: ${i.biggestOver.runs} runs.`);
-  if (out.length < 3) out.push(`${i.battingTeam} hit ${i.fours} fours and ${i.sixes} sixes, with ${i.extras.total} extras.`);
+  if (out.length < 3) out.push(`${i.battingTeam} hit ${n(i.fours, 'four')} and ${n(i.sixes, 'six', 'sixes')}, with ${i.extras.total} extras.`);
   return out.slice(0, 3);
 }
 

@@ -30,13 +30,17 @@ export class OpenAiCompatibleLlm implements Llm {
 
   async complete({ system, user, json, maxTokens = 200, temperature = 0, timeoutMs = 4000 }: LlmRequest) {
     if (!this.enabled) throw new Error('LLM not configured');
+    // gpt-oss models reason before answering, and that counts against max_tokens: keep it short
+    // and leave headroom, or the visible answer comes back empty.
+    const reasoning = /gpt-oss/.test(this.model);
     const res = await fetch(`${this.baseUrl.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
       body: JSON.stringify({
         model: this.model,
         temperature,
-        max_tokens: maxTokens,
+        max_tokens: reasoning ? maxTokens + 600 : maxTokens,
+        ...(reasoning ? { reasoning_effort: 'low' } : {}),
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
         ...(json ? { response_format: { type: 'json_object' } } : {}),
       }),
@@ -45,7 +49,7 @@ export class OpenAiCompatibleLlm implements Llm {
     if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const body: any = await res.json();
     const text = body?.choices?.[0]?.message?.content;
-    if (typeof text !== 'string') throw new Error('LLM returned no content');
+    if (typeof text !== 'string' || !text.trim()) throw new Error('LLM returned no content');
     return text.trim();
   }
 }

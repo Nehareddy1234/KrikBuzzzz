@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Db } from './db.js';
 import type { Llm } from './llm.js';
 import { parseJsonObject } from './llm.js';
-import { loadFacts, type InningsFacts, type MatchFacts } from './stats.js';
+import { n, loadFacts, type InningsFacts, type MatchFacts } from './stats.js';
 import { allowedNumbers, ungroundedNumbers } from './grounding.js';
 import { verifyToken } from './auth.js';
 import type { RateLimiter } from './ratelimit.js';
@@ -22,7 +22,6 @@ const OUT_OF_SCOPE = /\b(career|centur(y|ies)|record|all.?time|average|previous|
 const allBatters = (f: MatchFacts) => f.innings.flatMap((i) => i.batters.map((b) => ({ ...b, inn: i })));
 const allBowlers = (f: MatchFacts) => f.innings.flatMap((i) => i.bowlers.map((b) => ({ ...b, inn: i })));
 const innLabel = (i: InningsFacts) => `${i.battingTeam}, innings ${i.innings}`;
-const n = (count: number, word: string, plural = `${word}s`) => `${count} ${count === 1 ? word : plural}`;
 
 /** Finds a player named in the question by surname ("iyer") or full name ("r. iyer"). */
 function playerIn(q: string, f: MatchFacts): string | null {

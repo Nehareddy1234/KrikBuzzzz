@@ -19,7 +19,7 @@ export const config = {
     // Any OpenAI-compatible endpoint. Default: Groq. Gemini: https://generativelanguage.googleapis.com/v1beta/openai
     baseUrl: process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1',
     apiKey: process.env.LLM_API_KEY || '',
-    model: process.env.LLM_MODEL || 'llama-3.1-8b-instant',
+    model: process.env.LLM_MODEL || 'openai/gpt-oss-20b',
   },
   chat: {
     rateLimit: num(process.env.CHAT_RATE_LIMIT, 5),

@@ -107,3 +107,6 @@ export async function loadFacts(db: Db, matchId: string): Promise<MatchFacts | n
   if (!m) return null;
   return buildFacts(m, await ballsForCycle(db, matchId, m.cycle));
 }
+
+/** "1 six", "2 sixes" */
+export const n = (count: number, word: string, plural = `${word}s`) => `${count} ${count === 1 ? word : plural}`;
