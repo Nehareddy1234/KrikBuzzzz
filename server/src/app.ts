@@ -25,6 +25,8 @@ export interface AppDeps {
 export function createApp(db: Db, sims: Map<string, Simulator>, { hub, predictions, chat, ask }: AppDeps = {}) {
   const app = express();
   app.disable('x-powered-by');
+  // Behind Render/a load balancer: use X-Forwarded-For so per-IP rate limits see real clients.
+  app.set('trust proxy', 1);
   app.use(cors());
   app.use(express.json({ limit: '32kb' }));
 

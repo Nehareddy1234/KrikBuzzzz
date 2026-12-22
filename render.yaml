@@ -1,0 +1,41 @@
+# Render Blueprint: one web service (API + WebSocket + simulator + built UI) and a Postgres database.
+# Deploy: Render dashboard → New → Blueprint → pick this repo.
+services:
+  - type: web
+    name: krikbuzz
+    runtime: node
+    plan: free            # free instances sleep after 15 min idle; use "starter" during grading
+    buildCommand: cd server && npm ci --include=dev && npm run build:web
+    startCommand: cd server && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: krikbuzz-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        value: admin@krikbuzz.dev
+      - key: ADMIN_PASSWORD
+        generateValue: true   # read it in the dashboard (Environment tab) to log in as admin
+      - key: BALL_INTERVAL_MS
+        value: "2500"
+      - key: MATCH_OVERS
+        value: "10"           # shorter loops, so innings ends and summaries come round often
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: llama-3.1-8b-instant
+      - key: LLM_API_KEY
+        sync: false           # paste your Groq key when Render asks
+
+databases:
+  - name: krikbuzz-db
+    plan: free
+    databaseName: krikbuzz
+    user: krikbuzz

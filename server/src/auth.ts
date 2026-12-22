@@ -88,6 +88,10 @@ export function authRouter(db: Db) {
 }
 
 export async function seedAdmin(db: Db) {
+  if (process.env.NODE_ENV === 'production' && !process.env.ADMIN_PASSWORD) {
+    console.warn('[auth] ADMIN_PASSWORD not set: no admin seeded (refusing the dev default in production)');
+    return;
+  }
   const hash = await bcrypt.hash(config.adminPassword, 10);
   await db.query(
     `INSERT INTO users (email, name, password_hash, role) VALUES ($1, 'Admin', $2, 'admin')

@@ -17,7 +17,9 @@ export interface Db extends Queryable {
 }
 
 function fromPool(url: string): Db {
-  const pool = new pg.Pool({ connectionString: url, max: 10 });
+  // Managed Postgres reached over the public internet needs TLS; a private network URL doesn't.
+  const ssl = process.env.PGSSL === 'true' || /sslmode=require/.test(url) ? { rejectUnauthorized: false } : undefined;
+  const pool = new pg.Pool({ connectionString: url, max: 10, ssl });
   return {
     kind: 'postgres',
     query: (sql, params) => pool.query(sql, params as any[]) as any,
