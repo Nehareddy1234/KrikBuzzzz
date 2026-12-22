@@ -10,7 +10,8 @@ Real-time cricket match centre: sequenced ball feed, WebSocket fan-out, predicti
 - [x] Day 5: fan chat with live broadcast, 5-per-10s sliding-window rate limit, two-layer AI moderation (422)
 - [x] Day 6: AI commentary per ball (non-blocking), grounded "Ask the match", innings summaries with 3 highlights (G2)
 - [x] Day 7: mobile-first React frontend (live scoreboard, feed, scorecard, predict, leaderboard, chat, Ask with voice)
-- [ ] Deploy, Redis scale-out (G1), PWA
+- [x] Deploy config (Render blueprint), Redis scale-out across instances (G1), offline-scorecard PWA (bonus)
+- [ ] Wicket push notifications (bonus)
 
 ## Run
 ```bash
@@ -27,7 +28,79 @@ For real Postgres, run `docker compose up -d` and set `DATABASE_URL=postgres://k
 
 The admin account is seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Signup always creates a `fan`, whatever the body says.
 
-## API (so far)
+## Architecture
+```mermaid
+flowchart LR
+  subgraph Clients
+    F1[Fan phone<br/>React PWA]
+    F2[Fan phone]
+  end
+  subgraph Instance A
+    HA[WebSocket hub]
+    APIA[REST API]
+    SIM[Ball simulator<br/>leader only]
+    W[Commentary / scoring /<br/>summary workers]
+  end
+  subgraph Instance B
+    HB[WebSocket hub]
+    APIB[REST API]
+  end
+  F1 -- "/ws?since=seq" --> HA
+  F2 -- "/ws?since=seq" --> HB
+  F1 & F2 -- "/api/*" --> APIA & APIB
+  SIM -- "1. INSERT ball (seq under row lock)" --> PG[(Postgres<br/>users, balls,<br/>predictions, chat)]
+  SIM -- "2. publish after commit" --> R[(Redis<br/>pub/sub, rate limits,<br/>leader lock)]
+  W --> PG
+  W -- publish --> R
+  APIA & APIB --> PG
+  APIA & APIB -- chat publish / rate limit --> R
+  R -- "kb:match:*" --> HA & HB
+  HA & HB -- "replay: seq > since" --> PG
+  W -- "one ball's JSON / facts sheet" --> LLM[[LLM<br/>OpenAI-compatible]]
+```
+Without `REDIS_URL`, the same code runs as one process with an in-memory bus and limiter.
+
+## Deploy (Render)
+[render.yaml](render.yaml) is a Blueprint for one web service (API + WebSocket + simulator + built UI) plus Postgres.
+1. Render dashboard → **New → Blueprint** → connect GitHub and pick this repo → **Apply**.
+2. When asked, paste `LLM_API_KEY` (a free Groq key), or leave it empty for rules/templates only.
+3. The admin password is generated. Find it under the service → **Environment** → `ADMIN_PASSWORD`.
+4. Check it: `curl https://<app>.onrender.com/api/health`, then `cd server && npm run loadtest -- https://<app>.onrender.com 50 30`.
+
+The free plan sleeps after 15 minutes idle, and a cold start takes about 30 s, so switch to **Starter** while it's being graded. Free Postgres expires after 30 days; the client detects a reset database and starts fresh.
+
+### G1: two instances
+Add a Redis (Render Key Value) and set `REDIS_URL` on the service. Then raise **Instances** to 2 (paid plans). Locally:
+```bash
+docker compose up -d   # postgres + redis
+export DATABASE_URL=postgres://krikbuzz:krikbuzz@localhost:5432/krikbuzz REDIS_URL=redis://localhost:6379
+PORT=4000 INSTANCE_ID=A npm start &   # one of the two wins the simulator lock
+PORT=4001 INSTANCE_ID=B npm start &
+curl localhost:4000/api/stats; curl localhost:4001/api/stats   # instance.simulatorLeader: true on exactly one
+```
+- **Fan-out:** every instance publishes events to `kb:match:<id>` and subscribes to `kb:match:*`, so a fan on B gets balls bowled on A.
+- **Services run once:** scoring, commentary and summaries run on the instance that produced the event, never once per instance.
+- **One simulator:** `SET kb:leader:demo <id> NX PX 9000`, renewed every 3 s. If the leader dies, another instance takes over within about 9 s after rebuilding state from Postgres. Seq stays gap-free because it is assigned under a DB row lock.
+- **Shared rate limits:** chat and Ask use an atomic Lua sliding window in a sorted set, so a fan can't double their allowance by hitting both instances.
+- **Tested:** [scale.test.ts](server/tests/scale.test.ts) runs two full instances against one DB and Redis. It covers leader election, cross-instance fan-out with no gaps, failover with one continuous seq, and the shared rate limit.
+
+## What breaks first at 100,000 fans
+Ranked by what would fail first, with the fix for each.
+1. **Sockets per process and fan-out CPU.** One Node process can hold roughly 10k–30k idle sockets. The cost is the send loop: each ball is one `JSON.stringify` and then N `send`s, every 2.5 s, plus commentary and chat messages.
+   - **Fix:** about 5–10 hub instances behind a load balancer (already supported through Redis). Then move hubs to uWebSockets.js, or batch per tick.
+   - Chat dominates traffic at scale, so sample or shard chat rooms (for example, show a random 1-in-N of messages) once a room passes about 5k fans.
+2. **Reconnect storms.** A network blip or a deploy makes 100k clients reconnect together.
+   - Each reconnect is a Postgres range read (`seq > since`). The client already jitters its backoff and keeps saved state, so the gap is usually a few balls.
+   - **Fix:** keep the last about 500 balls per match in a Redis list or in memory and serve replays from there, touching Postgres only for long gaps. Hubs also need a cap on concurrent replays.
+3. **End-of-over scoring and the leaderboard.** 100k predictions are scored in one `UPDATE`, which is fine. The leaderboard `GROUP BY` every over is not.
+   - **Fix:** keep a Redis `ZINCRBY` sorted set per match and broadcast only the top 10. Each fan gets their own rank on request.
+4. **Prediction writes in the last seconds before an over.** That is a burst of inserts against one hot match row lock (`FOR UPDATE`).
+   - **Fix:** check the lock against an in-memory "current over" published by the leader, and use the DB unique constraint as the only write-time guard. Alternatively, queue the inserts.
+5. **LLM limits.** Commentary is one call per ball, which is fine. Moderation and Ask scale with fans.
+   - **Fix:** the blocklist already runs first, and Ask's rule answers need no LLM. Add a cache keyed by `(question, lastSeq)`, per-user quotas (already present), and a moderation queue that drops to blocklist-only under load. All of these fail open or refuse instead of blocking the feed.
+6. **Postgres connections.** Each instance has a pool of 10. At 10 instances, put PgBouncer in front.
+
+## API
 | Method | Path | Auth | Notes |
 |---|---|---|---|
 | GET | `/api/health` | – | `{ "status": "ok" }` |
@@ -127,6 +200,7 @@ React 19 + Vite + Tailwind, mobile-first. It's a single page with hash routes: `
   - Tables have captions and `scope` headers.
   - `prefers-reduced-motion` turns animations off.
 - **Bonus:** voice "Ask the match" through the Web Speech API (the mic shows only where the browser supports it).
+- **Bonus, PWA:** the app is installable ([manifest](web/public/manifest.webmanifest)). A [service worker](web/public/sw.js) caches the app shell, and match state is saved after every ball, so the scorecard opens offline. A reload reconnects with the saved `since`, so only the missed balls are replayed. If the server was reset (its clamped `since` in `hello` is below ours), the client drops its saved state.
 
 ## Design notes
 - **Sequencing.** Each delivery gets `seq` from `UPDATE matches SET last_seq = last_seq + 1 ... RETURNING`, in the same transaction as the insert. The row lock serializes writers, so seq values are gap-free and strictly increasing per match. `seq` never resets, even when the demo match loops (each loop is a new `cycle`).
@@ -156,6 +230,7 @@ server/src/
   stats.ts                 facts sheet built from stored balls
   grounding.ts             number guardrail
   summary.ts               innings summaries + highlights
+  redis.ts                 G1: Redis bus bridge, shared rate limiter, simulator leader election
   hub.ts                   WebSocket hub: rooms, replay + buffer, heartbeat, backpressure
   routes/matches.ts
 web/src/                   React app: lib/ (api, auth, useMatch), tabs/, components/

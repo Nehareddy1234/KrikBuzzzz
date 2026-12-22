@@ -13,6 +13,7 @@ export const config = {
   ballIntervalMs: num(process.env.BALL_INTERVAL_MS, 2500),
   matchOvers: num(process.env.MATCH_OVERS, 20),
   webDist: process.env.WEB_DIST || new URL('../../web/dist', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
+  redisUrl: process.env.REDIS_URL || '',
   simulatorEnabled: process.env.SIMULATOR_ENABLED !== 'false',
   llm: {
     // Any OpenAI-compatible endpoint. Default: Groq. Gemini: https://generativelanguage.googleapis.com/v1beta/openai

@@ -26,7 +26,8 @@ type Action =
   | { t: 'over'; result: OverResult }
   | { t: 'summary'; summaries: Summary[] }
   | { t: 'match_start'; cycle: number }
-  | { t: 'match_end'; result: string };
+  | { t: 'match_end'; result: string }
+  | { t: 'reset' };
 
 const initial: State = { cycle: 0, balls: [], lastSeq: 0, chat: [], leaderboard: null, open: undefined, lastOver: null, summaries: [], matchResult: null };
 
@@ -62,7 +63,20 @@ function reducer(s: State, a: Action): State {
     }
     case 'match_start': return a.cycle > s.cycle ? { ...s, cycle: a.cycle, balls: [], matchResult: null, lastOver: null } : s;
     case 'match_end': return { ...s, matchResult: a.result };
+    case 'reset': return initial;
   }
+}
+
+// --- Offline persistence (PWA): the last known state of the match, per match id. ------------------
+const storeKey = (id: string) => `krikbuzz.match.${id}`;
+interface Saved { cycle: number; balls: Ball[]; lastSeq: number; match: Match | null; result: string | null }
+
+function loadSaved(id: string): Saved | null {
+  try { const s = JSON.parse(localStorage.getItem(storeKey(id)) ?? 'null'); return s && Array.isArray(s.balls) ? s : null; } catch { return null; }
+}
+function hydrate(id: string): State {
+  const s = loadSaved(id);
+  return s ? { ...initial, cycle: s.cycle, balls: s.balls, lastSeq: s.lastSeq, matchResult: s.result } : initial;
 }
 
 const BACKOFF_MS = [500, 1000, 2000, 4000, 8000, 10000];
@@ -74,9 +88,11 @@ const STALL_MS = 15_000; // a ball comes at least every 3 s; silence this long m
  * before live ones. The reducer drops anything with seq <= lastSeq, so overlaps are harmless.
  */
 export function useMatch(matchId: string) {
-  const [state, dispatch] = useReducer(reducer, initial);
-  const [status, setStatus] = useState<ConnStatus>('connecting');
-  const [match, setMatch] = useState<Match | null>(null);
+  // Start from the saved state: the scorecard shows instantly (even offline), and the first
+  // connect asks only for balls after the saved seq instead of replaying the whole innings.
+  const [state, dispatch] = useReducer(reducer, matchId, hydrate);
+  const [status, setStatus] = useState<ConnStatus>(navigator.onLine ? 'connecting' : 'offline');
+  const [match, setMatch] = useState<Match | null>(() => loadSaved(matchId)?.match ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const lastSeq = useRef(0);
   lastSeq.current = state.lastSeq;
@@ -105,6 +121,13 @@ export function useMatch(matchId: string) {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
+  // Persist after each ball (about one write every 2.5 s, roughly 100 KB for a full match).
+  useEffect(() => {
+    if (!state.balls.length) return;
+    const saved: Saved = { cycle: state.cycle, balls: state.balls, lastSeq: state.lastSeq, match, result: state.matchResult };
+    try { localStorage.setItem(storeKey(matchId), JSON.stringify(saved)); } catch { /* storage full or disabled: live still works */ }
+  }, [matchId, state.balls, state.cycle, state.lastSeq, state.matchResult, match]);
+
   useEffect(() => {
     let ws: WebSocket | null = null;
     let attempt = 0;
@@ -122,7 +145,7 @@ export function useMatch(matchId: string) {
       if (disposed) return;
       clearTimeout(retryTimer);
       const since = lastSeq.current;
-      // First connect: no `since`, so the server sends the current loop of the match.
+      // No saved state: no `since`, so the server sends the current loop of the match.
       ws = new WebSocket(wsUrl(`/ws?matchId=${encodeURIComponent(matchId)}${since ? `&since=${since}` : ''}`));
       setStatus(attempt ? 'reconnecting' : 'connecting');
       ws.onopen = () => {
@@ -135,6 +158,16 @@ export function useMatch(matchId: string) {
         let m: any;
         try { m = JSON.parse(ev.data); } catch { return; }
         switch (m.type) {
+          case 'hello':
+            // The server clamps `since` to its last seq. Lower than ours means its data was reset:
+            // drop the saved state, or every new ball would look like a duplicate.
+            if (since && m.since < since) {
+              dispatch({ t: 'reset' });
+              localStorage.removeItem(storeKey(matchId));
+              lastSeq.current = 0;
+              ws?.close(); // reconnect without `since` to get the current loop from its first ball
+            }
+            break;
           case 'ball': dispatch({ t: 'ball', ball: m }); break;
           case 'replay_done':
             attempt = 0;

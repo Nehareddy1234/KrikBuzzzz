@@ -41,7 +41,7 @@ export class Hub {
   constructor(private db: Db, bus: MatchBus, opts: HubOptions = {}) {
     this.opts = { heartbeatMs: 30_000, maxBufferedBytes: 1 << 20, replayPageSize: 1000, ...opts };
     this.wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
-    bus.on('match', (matchId: string, msg: MatchMessage) => this.broadcast(matchId, msg));
+    bus.on('fanout', (matchId: string, msg: MatchMessage) => this.broadcast(matchId, msg));
     this.heartbeat = setInterval(() => this.sweep(), this.opts.heartbeatMs);
   }
 

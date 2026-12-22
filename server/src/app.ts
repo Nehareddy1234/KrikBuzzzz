@@ -20,9 +20,10 @@ export interface AppDeps {
   predictions?: PredictionService;
   chat?: { bus: MatchBus; moderator: Moderator; limiter: RateLimiter };
   ask?: { service: AskService; limiter: RateLimiter };
+  instance?: () => { id: string; redis: boolean; simulatorLeader: boolean };
 }
 
-export function createApp(db: Db, sims: Map<string, Simulator>, { hub, predictions, chat, ask }: AppDeps = {}) {
+export function createApp(db: Db, sims: Map<string, Simulator>, { hub, predictions, chat, ask, instance }: AppDeps = {}) {
   const app = express();
   app.disable('x-powered-by');
   // Behind Render/a load balancer: use X-Forwarded-For so per-IP rate limits see real clients.
@@ -31,7 +32,7 @@ export function createApp(db: Db, sims: Map<string, Simulator>, { hub, predictio
   app.use(express.json({ limit: '32kb' }));
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
-  app.get('/api/stats', (_req, res) => res.json({ ws: hub?.stats() ?? null, uptimeSec: Math.round(process.uptime()) }));
+  app.get('/api/stats', (_req, res) => res.json({ instance: instance?.() ?? null, ws: hub?.stats() ?? null, uptimeSec: Math.round(process.uptime()) }));
   app.use('/api/auth', authRouter(db));
   app.use('/api/matches', matchesRouter(db, sims));
   if (predictions) app.use('/api/matches', predictionsRouter(predictions));
