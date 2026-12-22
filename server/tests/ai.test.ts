@@ -54,6 +54,15 @@ describe('commentary lines', () => {
     expect(acceptLine('Iyer reaches 50 with a four!', b)).toBeNull(); // 50 is not in the ball
     expect(acceptLine('"Glorious four by Iyer."', b)).toBe('Glorious four by Iyer.');
     expect(acceptLine('x'.repeat(200), b)).toBeNull();
+    const dotBall = ball({ runs_bat: 0 });
+    // Seen live: a dot ball described as a wicket
+    expect(acceptLine('M. Pillai bowls, R. Iyer is out for zero, score remains 31/1.', dotBall)).toBeNull();
+    expect(acceptLine('M. Pillai bowls, R. Iyer takes a single.', dotBall)).toBeNull();
+    expect(acceptLine('M. Pillai beats R. Iyer outside off, dot ball.', dotBall)).not.toBeNull();
+    expect(acceptLine('M. Pillai to R. Iyer, dot ball.', b)).toBeNull();
+    const wkt = ball({ runs_bat: 0, is_wicket: true, wicket_kind: 'bowled', dismissed: 'R. Iyer', total_wickets: 2 });
+    expect(acceptLine('R. Iyer is bowled by M. Pillai, 31/2!', wkt)).not.toBeNull();
+    expect(acceptLine('M. Pillai to R. Iyer, 31/2.', wkt)).toBeNull();
     expect(acceptLine('R. Iyer delivers to the rope.', b)).toBeNull(); // the batter doesn't bowl
     expect(acceptLine('M. Pillai hits four.', b)).toBeNull(); // the bowler doesn't bat
     expect(acceptLine('M. Pillai bowls, R. Iyer hits a four.', b)).not.toBeNull();

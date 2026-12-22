@@ -4,9 +4,18 @@ import { LlmRateLimitError, type Llm } from './llm.js';
 import type { ApiBall } from './balls.js';
 import { numbersIn } from './grounding.js';
 
+/** What happened, in words, so the model doesn't have to infer it from zeros and nulls. */
+function resultOf(b: ApiBall): string {
+  if (b.is_wicket) return `WICKET: ${b.dismissed} is out, ${b.wicket_kind}`;
+  const runs = b.runs_bat ? `${b.runs_bat} off the bat` : b.extras ? '' : 'dot ball, no run';
+  const extra = b.extra_type ? `${b.extras} extra (${b.extra_type})` : '';
+  return [extra, runs, 'nobody is out'].filter(Boolean).join('; ');
+}
+
 /** The only data the commentator ever sees: one delivery. */
 export function ballFacts(b: ApiBall) {
   return {
+    result: resultOf(b),
     over: `${b.over - 1}.${b.ball_in_over}`,
     bowler: b.bowler,
     batter: b.batter,
@@ -61,7 +70,11 @@ export function acceptLine(line: string, b: ApiBall): string | null {
   // Numbers written as words, and wickets, must match this ball too.
   if (/\bfour\b/i.test(clean) && b.runs_bat !== 4 && b.extras !== 4) return null;
   if (/\bsix\b/i.test(clean) && b.runs_bat !== 6) return null;
-  if (!b.is_wicket && (/\bOUT\b/.test(clean) || /\b(wicket|dismissed|bowled him|caught|stumped|lbw)\b/i.test(clean))) return null;
+  const saysOut = /\b(out(?! of)|wickets?|dismiss(ed|al|es)|is bowled|bowled him|caught|stumped|lbw|departs|gone|falls)\b/i.test(clean) && !/\bnot out\b/i.test(clean);
+  if (saysOut !== b.is_wicket) return null; // no invented wickets, and no wicket left unsaid
+  const total = b.runs_bat + b.extras;
+  if (total !== 1 && /\bsingle\b/i.test(clean)) return null;
+  if (total !== 0 && /\b(dot ball|no runs?)\b/i.test(clean)) return null;
   // Roles: the batter doesn't bowl and the bowler doesn't bat.
   const doing = (name: string, verbs: string) => new RegExp(`\\b${surname(name)} (${verbs})\\b`, 'i').test(clean);
   if (doing(b.batter, 'bowls|delivers|concedes') || doing(b.bowler, 'hits|smashes|drives|scores')) return null;
