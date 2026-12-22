@@ -96,7 +96,7 @@ export function answerByRules(question: string, f: MatchFacts): string | null {
     return `The last wicket was ${w.batter} (${w.how}) at ${w.score}/${w.wicket} in ${w.overs} overs.`;
   }
   if (/who('?s| is)? bowling|current bowler|bowler now/.test(q)) return `${c.lastBall?.bowler} bowled the last ball (${c.lastBall?.over}).`;
-  if (/batting|at the crease|on strike|who('?s| is) in\b/.test(q)) return `${c.atCrease.join(' and ')} are at the crease for ${c.battingTeam}.`;
+  if (/at the crease|on strike|who('?s| is| are)? (currently |now )?(batting|in)\b/.test(q)) return `${c.atCrease.join(' and ')} ${c.atCrease.length === 1 ? 'is' : 'are'} at the crease for ${c.battingTeam}.`;
   if (/how many wickets|wickets (have )?(fallen|down|lost)/.test(q)) {
     const i = inn ?? f.innings.at(-1)!;
     return `${i.battingTeam} have lost ${n(i.wickets, 'wicket')} (${i.runs}/${i.wickets} in ${i.overs} overs).`;

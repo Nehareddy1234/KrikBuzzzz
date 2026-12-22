@@ -54,6 +54,9 @@ describe('commentary lines', () => {
     expect(acceptLine('Iyer reaches 50 with a four!', b)).toBeNull(); // 50 is not in the ball
     expect(acceptLine('"Glorious four by Iyer."', b)).toBe('Glorious four by Iyer.');
     expect(acceptLine('x'.repeat(200), b)).toBeNull();
+    expect(acceptLine('R. Iyer delivers to the rope.', b)).toBeNull(); // the batter doesn't bowl
+    expect(acceptLine('M. Pillai hits four.', b)).toBeNull(); // the bowler doesn't bat
+    expect(acceptLine('M. Pillai bowls, R. Iyer hits a four.', b)).not.toBeNull();
   });
 });
 
@@ -176,6 +179,7 @@ describe('AI on a live match', () => {
     expect((await ask.ask('demo', 'How many runs has Iyer scored?'))!.answer).toContain(`R. Iyer has ${iyer.runs} off ${iyer.balls}`);
     for (const q of ['who is the best bowler', 'how many sixes', 'extras?', 'run rate', 'who is batting', 'partnership', 'biggest over'])
       expect(answerByRules(q, facts), q).not.toBeNull();
+    expect(answerByRules('describe how the batting side is doing overall', facts) ?? '').not.toMatch(/at the crease/);
   });
 
   it('refuses the future and anything the data cannot answer', async () => {

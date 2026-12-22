@@ -47,8 +47,10 @@ export function templateLine(b: ApiBall): string {
 
 const SYSTEM = `You are a lively T20 cricket commentator. The input is a JSON list of deliveries, each with an "id".
 For EACH delivery write one line of commentary (max 20 words), formatted exactly as: id|commentary
-Use ONLY facts from that delivery's own JSON: its names, its runs, its score. Never mix deliveries. Do not invent stats, records, milestones, fielders, shot locations claimed as fact, or history.
+Use ONLY facts from that delivery's own JSON: its names, its runs, its score. Never mix deliveries. The bowler bowls to the batter; only the batter scores runs. Do not invent stats, records, milestones, fielders, shot locations claimed as fact, or history.
 No hashtags, no emojis, no quotes. Output only these lines.`;
+
+const surname = (name: string) => name.split(' ').pop()!.toLowerCase();
 
 /** Accept a model line only if it is one short line whose numbers and big events match the ball. */
 export function acceptLine(line: string, b: ApiBall): string | null {
@@ -60,10 +62,11 @@ export function acceptLine(line: string, b: ApiBall): string | null {
   if (/\bfour\b/i.test(clean) && b.runs_bat !== 4 && b.extras !== 4) return null;
   if (/\bsix\b/i.test(clean) && b.runs_bat !== 6) return null;
   if (!b.is_wicket && (/\bOUT\b/.test(clean) || /\b(wicket|dismissed|bowled him|caught|stumped|lbw)\b/i.test(clean))) return null;
+  // Roles: the batter doesn't bowl and the bowler doesn't bat.
+  const doing = (name: string, verbs: string) => new RegExp(`\\b${surname(name)} (${verbs})\\b`, 'i').test(clean);
+  if (doing(b.batter, 'bowls|delivers|concedes') || doing(b.bowler, 'hits|smashes|drives|scores')) return null;
   return clean;
 }
-
-const surname = (name: string) => name.split(' ').pop()!.toLowerCase();
 
 /** Splits an "id|line" reply into checked lines by seq. A line naming a player from another ball is dropped. */
 export function parseBatch(reply: string, batch: ApiBall[]): Map<number, string> {
