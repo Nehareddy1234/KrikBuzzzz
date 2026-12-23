@@ -2,6 +2,8 @@
 
 Real-time cricket match centre: sequenced ball feed, WebSocket fan-out, predictions, chat and AI.
 
+**Live:** https://krikbuzz-sfg7.onrender.com
+
 ## Status
 - [x] Day 1: API skeleton, Postgres schema, auth (JWT, bcrypt), roles `fan` / `admin`
 - [x] Day 2: cricket engine, ball simulator (`demo` match, loops forever), balls/scoreboard API
@@ -109,7 +111,7 @@ Ranked by what would fail first, with the fix for each.
 | GET | `/api/auth/me` | Bearer | current user |
 | GET | `/api/matches` | – | list matches |
 | GET | `/api/matches/:id` | – | one match |
-| GET | `/api/matches/:id/balls?since=<seq>` | – | `{ balls }` with `seq > since`, ascending |
+| GET | `/api/matches/:id/balls?since=<seq>` | – | `{ balls }` with `seq > since`, ascending. `since=0` (or none) starts at the current loop's first ball |
 | GET | `/api/matches/:id/scoreboard` | – | derived scorecard for the current loop |
 | POST | `/api/matches/:id/predictions` | Bearer | `{innings, over, bucket: "0-5"\|"6-10"\|"11+"}` → 201; 409 `ALREADY_PREDICTED` / `PREDICTION_LOCKED` |
 | GET | `/api/matches/:id/predictions/open` | optional | next over to predict + your prediction for it |
@@ -135,7 +137,7 @@ Messages are JSON with a `type` field:
 - `over_scored` `{innings, over, runs, bucket, scored}` and `leaderboard` `{leaderboard}` (top 10) after each over.
 - Send `{"type":"ping"}` to get `{"type":"pong"}`. The server also pings every 30 s and drops dead sockets.
 
-If `since` is omitted, the client gets the current loop of the match. A `since` ahead of the server is clamped.
+If `since` is omitted or 0, the client gets the current loop of the match. A `since` ahead of the server is clamped.
 
 ### How a reconnecting fan gets missed balls ([hub.ts](server/src/hub.ts))
 1. The socket **joins the match room first**, in replay mode: live balls published from now on are buffered, not sent.

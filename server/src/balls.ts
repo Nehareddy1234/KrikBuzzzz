@@ -44,6 +44,18 @@ export async function ballsSince(q: Queryable, matchId: string, since: number, l
   return rows.map(rowToBall);
 }
 
+/**
+ * The `since` that yields the latest loop from its first ball. The match loops forever, so "from the
+ * beginning" (no `since`, or 0) means this, not all history. Between loops it is the one just finished.
+ */
+export async function loopStart(q: Queryable, matchId: string): Promise<number> {
+  const { rows } = await q.query(
+    `SELECT COALESCE(MIN(seq) - 1, 0) AS s FROM balls
+     WHERE match_id = $1 AND cycle = (SELECT cycle FROM balls WHERE match_id = $1 ORDER BY seq DESC LIMIT 1)`,
+    [matchId]);
+  return Number(rows[0].s);
+}
+
 export async function ballsForCycle(q: Queryable, matchId: string, cycle: number) {
   const { rows } = await q.query(
     `SELECT ${BALL_COLS} FROM balls WHERE match_id = $1 AND cycle = $2 ORDER BY seq`,

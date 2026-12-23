@@ -144,4 +144,18 @@ describe('WebSocket hub', () => {
     expect(hub.stats().rooms.demo).toBe(50);
     clients.forEach((c) => c.ws.close());
   });
+
+  it('since=0 replays only the current loop, while a real since replays across loops', async () => {
+    const before = (await db.query('SELECT last_seq FROM matches WHERE id = $1', ['demo'])).rows[0].last_seq;
+    await sim.newCycle();
+    let b = await sim.step();
+    while (!b) b = await sim.step();
+    const fresh = await connect('matchId=demo&since=0');
+    await fresh.waitFor(replayDone);
+    expectContiguous(fresh.balls(), before + 1, b.seq);
+    const returning = await connect(`matchId=demo&since=${before - 5}`);
+    await returning.waitFor(replayDone);
+    expectContiguous(returning.balls(), before - 4, b.seq);
+    fresh.ws.close(); returning.ws.close();
+  });
 });

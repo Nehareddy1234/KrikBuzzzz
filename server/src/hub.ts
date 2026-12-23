@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Db } from './db.js';
 import type { MatchBus, MatchMessage } from './events.js';
-import { ballsSince } from './balls.js';
+import { ballsSince, loopStart } from './balls.js';
 
 interface Client {
   ws: WebSocket;
@@ -72,17 +72,12 @@ export class Hub {
     const since = sinceRaw === null || sinceRaw === '' ? null : Number(sinceRaw);
     if (since !== null && (!Number.isInteger(since) || since < 0)) return this.reject(socket, 400, 'Bad Request');
     try {
-      const { rows } = await this.db.query('SELECT id, cycle, last_seq FROM matches WHERE id = $1', [matchId]);
+      const { rows } = await this.db.query('SELECT id, last_seq FROM matches WHERE id = $1', [matchId]);
       if (!rows[0]) return this.reject(socket, 404, 'Match Not Found');
-      // No `since`: a brand-new viewer gets the current loop of the match, not all history.
+      // No `since`, or 0: a brand-new viewer gets the current loop of the match, not all history.
       // A `since` ahead of the match (stale client after a reset) is clamped, or it would filter out every live ball.
-      let from = since === null ? null : Math.min(since, rows[0].last_seq);
-      if (from === null) {
-        const { rows: r } = await this.db.query(
-          'SELECT COALESCE(MIN(seq) - 1, 0) AS s FROM balls WHERE match_id = $1 AND cycle = $2', [matchId, rows[0].cycle]);
-        from = Number(r[0].s);
-      }
-      this.wss.handleUpgrade(req, socket, head, (ws) => void this.onConnection(ws, matchId, from!));
+      const from = since ? Math.min(since, rows[0].last_seq) : await loopStart(this.db, matchId);
+      this.wss.handleUpgrade(req, socket, head, (ws) => void this.onConnection(ws, matchId, from));
     } catch (e) {
       console.error('[hub] upgrade failed', e);
       this.reject(socket, 500, 'Internal Server Error');

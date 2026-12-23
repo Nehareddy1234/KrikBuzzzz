@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Db } from '../db.js';
 import type { Simulator } from '../simulator.js';
 import { requireAuth, requireRole } from '../auth.js';
-import { ballsForCycle, ballsSince } from '../balls.js';
+import { ballsForCycle, ballsSince, loopStart } from '../balls.js';
 import { computeScoreboard } from '../cricket/scoreboard.js';
 
 async function getMatch(db: Db, id: string) {
@@ -34,7 +34,7 @@ export function matchesRouter(db: Db, sims: Map<string, Simulator>) {
     const since = Number(req.query.since ?? 0);
     if (!Number.isInteger(since) || since < 0) return res.status(400).json({ error: 'since must be a non-negative integer' });
     if (!(await getMatch(db, req.params.id))) return res.status(404).json({ error: 'Match not found' });
-    res.json({ balls: await ballsSince(db, req.params.id, since) });
+    res.json({ balls: await ballsSince(db, req.params.id, since || (await loopStart(db, req.params.id))) });
   });
 
   r.get('/:id/scoreboard', async (req, res) => {

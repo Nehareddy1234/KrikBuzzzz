@@ -124,6 +124,24 @@ describe('matches and balls', () => {
     expect(body.match.cycle).toBe(2);
   });
 
+  it('since=0 starts at the latest loop, not at all history', async () => {
+    const get = async (q: string) => (await request(app).get(`/api/matches/demo/balls${q}`)).body.balls;
+    // Loop 2 has begun but has no balls yet: show the loop that just finished, never an empty list
+    const { rows: [{ max }] } = await db.query('SELECT MAX(cycle) AS max FROM balls');
+    const between = await get('?since=0');
+    expect(between.length).toBeGreaterThan(0);
+    expect(between.every((b: any) => b.cycle === max)).toBe(true);
+    let first = await sim.step();
+    while (!first || first.cycle !== 2) first = await sim.step();
+    const now = await get('?since=0');
+    expect(now.every((b: any) => b.cycle === 2)).toBe(true);
+    expect(now.at(-1).seq).toBe(first.seq);
+    expect(await get('')).toEqual(now);
+    // A real position still gets everything after it, across loops
+    const all = await get('?since=1');
+    expect(all.map((b: any) => b.seq)).toEqual(Array.from({ length: first.seq - 1 }, (_, i) => i + 2));
+  });
+
   it('a restarted simulator resumes from stored state', async () => {
     const before = (await request(app).get('/api/matches/demo/scoreboard')).body.scoreboard;
     const fresh = new Simulator(db, new MatchBus(), { matchId: 'demo', intervalMs: 1000, overs: 2 });
