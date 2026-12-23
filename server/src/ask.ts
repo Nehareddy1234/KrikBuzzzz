@@ -17,7 +17,28 @@ const FUTURE_REFUSAL = "I only report what has happened in this match, so I can'
 
 const FUTURE = /\b(will|gonna|going to|predict|prediction|chances?|odds|bet|forecast|weather|tomorrow|next match|should)\b/;
 // Things the stored data of this match can't know: careers, records, other matches or seasons.
-const OUT_OF_SCOPE = /\b(career|centur(y|ies)|record|all.?time|average|previous|last (season|year|match)|ipl|odi|test match|world cup|ranking|salary|age|born)\b/;
+const OUT_OF_SCOPE = /\b(career|centur(y|ies)|record|all.?time|average|previous|last (season|year|match)|ipl|odi|test match|world cup|ranking|salary|age|born|speed|fast|fastest|quickest|km\/?h|kmph|kph|mph|met(er|re)s?|distance|longest)\b/;
+
+/**
+ * Words the rules understand. A rule fires on a keyword ("how many runs"), so any word outside this list
+ * and this match's names ("...did Kohli score") may change the meaning: such questions skip the rules.
+ */
+const VOCAB = new Set(`a about actually after again all already also am an and any are as asking at back ball balls bat batsman batsmen batter
+batters batting be been being best biggest boundaries boundary bowl bowled bowler bowlers bowling bowls by bye byes can chase chasing
+costliest cricket crease crr current currently did do does doing down dismissed economy expensive extra extras fall fallen far figures first
+for four fours from game get getting give given go going gone got had has have he hello her hey hi highest him his hit hits how i
+in individual inning innings is it its just last latest leading left leg let many match me most much my need needed needs no noball
+noballs not now number of off on one or our out over overs partnership per please rate ratio remaining required result right rr rrr run
+runs say score scored scorer scorers scores scoring second she show side situation six sixes so some stand status still strike
+striker surname take taken takes target team teams tell than thanks that the their them there these they this those to today top total
+two up us was we were what whats when where which who whos wicket wickets wide wides win winner winning with won yet you your far 1st 2nd
+1 2 s t bhai bro sir mate lost lose losing conceded concede given made make figure player players dismissal live ongoing`.split(/\s+/));
+
+function onlyKnownWords(q: string, f: MatchFacts): boolean {
+  const names = [...f.match.teams, ...f.innings.flatMap((i) => [...i.batters, ...i.bowlers].map((p) => p.name))];
+  const known = new Set(names.join(' ').toLowerCase().match(/[a-z]+/g) ?? []);
+  return (q.match(/[a-z0-9]+/g) ?? []).every((w) => VOCAB.has(w) || known.has(w));
+}
 
 const allBatters = (f: MatchFacts) => f.innings.flatMap((i) => i.batters.map((b) => ({ ...b, inn: i })));
 const allBowlers = (f: MatchFacts) => f.innings.flatMap((i) => i.bowlers.map((b) => ({ ...b, inn: i })));
@@ -49,6 +70,7 @@ export function answerByRules(question: string, f: MatchFacts): string | null {
   const q = question.toLowerCase();
   const c = f.current;
   if (!c) return /score|runs|wicket|over|bat|bowl|top|best|rate/.test(q) ? "The match hasn't started yet: no balls have been bowled." : null;
+  if (!onlyKnownWords(q, f)) return null;
   const inn = inningsIn(q, f);
   const pool = inn ? [inn] : f.innings;
 

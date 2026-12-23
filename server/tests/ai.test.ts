@@ -191,6 +191,15 @@ describe('AI on a live match', () => {
     expect(answerByRules('describe how the batting side is doing overall', facts) ?? '').not.toMatch(/at the crease/);
   });
 
+  it('rules never answer a different question than the one asked', async () => {
+    const ask = new AskService(db, null);
+    // Seen live: these got the team score and a count of sixes
+    for (const q of ['How many runs did Virat Kohli score?', 'how many runs did kohli score', 'Who hit the longest six in metres?', 'How fast was the last ball in km/h?', 'How many wickets has Bumrah taken?'])
+      expect((await ask.ask('demo', q))!, q).toEqual({ answer: REFUSAL, source: 'refusal' });
+    for (const q of ["What's the score?", 'What is the current run rate?', 'Who has the most wickets?', 'how many wickets have fallen?', 'How many runs has R. Iyer scored?', 'Who is the best bowler in the first innings?', "What's the required rate?", 'how many fours have been hit?', 'What is the target?', 'who got out last?', 'Who won the match?', 'How many extras have been given?'])
+      expect((await ask.ask('demo', q))!.source, q).toBe('rules');
+  });
+
   it('refuses the future and anything the data cannot answer', async () => {
     const ask = new AskService(db, null);
     expect((await ask.ask('demo', 'Who will win?'))!.source).toBe('refusal');

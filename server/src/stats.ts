@@ -18,7 +18,7 @@ export interface InningsFacts {
   topScorer: { name: string; runs: number; balls: number } | null;
   bestBowler: { name: string; wickets: number; runs: number; overs: string } | null;
   batters: Array<{ name: string; runs: number; balls: number; fours: number; sixes: number; strikeRate: number; status: string }>;
-  bowlers: Array<{ name: string; overs: string; runs: number; wickets: number; economy: number }>;
+  bowlers: Array<{ name: string; overs: string; runs: number; wickets: number; economy: number; dotBalls: number }>;
   biggestOver: { over: number; runs: number; bowler: string } | null;
   fallOfWickets: Array<{ wicket: number; score: number; overs: string; batter: string; how: string }>;
 }
@@ -54,6 +54,7 @@ export function buildFacts(m: any, balls: ApiBall[]): MatchFacts {
     }));
     const bowlers = c.bowlers.map((w) => ({
       name: w.name, overs: w.overs, runs: w.runs, wickets: w.wickets, economy: w.legalBalls ? r2((w.runs / w.legalBalls) * 6) : 0,
+      dotBalls: ib.filter((b) => b.bowler === w.name && b.is_legal && b.runs_bat + b.extras === 0).length,
     }));
     const top = [...batters].sort((a, b) => b.runs - a.runs || a.balls - b.balls)[0];
     const best = [...bowlers].sort((a, b) => b.wickets - a.wickets || a.runs - b.runs)[0];
