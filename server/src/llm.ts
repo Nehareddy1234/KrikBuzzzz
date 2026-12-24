@@ -25,6 +25,8 @@ export class LlmRateLimitError extends Error {
 }
 
 export class OpenAiCompatibleLlm implements Llm {
+  private pausedUntil = 0;
+
   constructor(
     private baseUrl = config.llm.baseUrl,
     private apiKey = config.llm.apiKey,
@@ -35,9 +37,14 @@ export class OpenAiCompatibleLlm implements Llm {
 
   async complete({ system, user, json, maxTokens = 200, temperature = 0, timeoutMs = 4000 }: LlmRequest) {
     if (!this.enabled) throw new Error('LLM not configured');
-    // gpt-oss models reason before answering, and that counts against max_tokens: keep it short
+    // Still rate limited: fail at once, so a fallback provider can answer without a wasted round trip.
+    const wait = this.pausedUntil - Date.now();
+    if (wait > 0) throw new LlmRateLimitError(`${this.model} is rate limited for another ${Math.ceil(wait / 1000)} s`, wait);
+    // gpt-oss and Gemini models reason before answering, and that counts against max_tokens: keep it short
     // and leave headroom, or the visible answer comes back empty.
-    const reasoning = /gpt-oss/.test(this.model);
+    const reasoning = /gpt-oss|gemini/.test(this.model);
+    // Gemini's OpenAI endpoint doesn't document json_object; our prompts ask for JSON and the parser copes.
+    const jsonMode = json && !/gemini/.test(this.model);
     const res = await fetch(`${this.baseUrl.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
@@ -47,13 +54,15 @@ export class OpenAiCompatibleLlm implements Llm {
         max_tokens: reasoning ? maxTokens + 600 : maxTokens,
         ...(reasoning ? { reasoning_effort: 'low' } : {}),
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-        ...(json ? { response_format: { type: 'json_object' } } : {}),
+        ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.status === 429) {
       const secs = Number(res.headers.get('retry-after'));
-      throw new LlmRateLimitError(`LLM HTTP 429: ${(await res.text()).slice(0, 400)}`, secs > 0 ? secs * 1000 : 30_000);
+      const retryAfterMs = Math.min(secs > 0 ? secs * 1000 : 30_000, 15 * 60_000);
+      this.pausedUntil = Date.now() + retryAfterMs;
+      throw new LlmRateLimitError(`LLM HTTP 429: ${(await res.text()).slice(0, 400)}`, retryAfterMs);
     }
     if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const body: any = await res.json();
@@ -61,6 +70,41 @@ export class OpenAiCompatibleLlm implements Llm {
     if (typeof text !== 'string' || !text.trim()) throw new Error('LLM returned no content');
     return text.trim();
   }
+}
+
+/** Tries each provider in order until one answers, so one running out of quota doesn't stop the feature. */
+export class FallbackLlm implements Llm {
+  constructor(private providers: Llm[]) {}
+
+  get enabled() { return this.providers.some((p) => p.enabled); }
+
+  async complete(req: LlmRequest) {
+    const errors: Error[] = [];
+    for (const p of this.providers) {
+      if (!p.enabled) continue;
+      try { return await p.complete(req); } catch (e) { errors.push(e as Error); }
+    }
+    if (!errors.length) throw new Error('LLM not configured');
+    const message = errors.map((e) => e.message).join(' | ');
+    const waits = errors.map((e) => (e instanceof LlmRateLimitError ? e.retryAfterMs : null));
+    // Rate limited only if every provider is; then wait for the first to come back.
+    if (waits.every((w) => w !== null)) throw new LlmRateLimitError(message, Math.min(...(waits as number[])));
+    throw new Error(message);
+  }
+}
+
+/**
+ * Commentary is the heavy user, so it gets its own quota and can never use up Ask's and moderation's.
+ * Provider limits are per model: even with one key, the two run on different models.
+ */
+export function createLlms(c = config.llm): { commentary: Llm; interactive: Llm } {
+  const main = new OpenAiCompatibleLlm(c.baseUrl, c.apiKey, c.model);
+  const ask = new OpenAiCompatibleLlm(c.baseUrl, c.askModel ? c.apiKey : '', c.askModel);
+  const second = new OpenAiCompatibleLlm(c.second.baseUrl, c.second.apiKey, c.second.model);
+  return {
+    commentary: second.enabled ? second : main,
+    interactive: new FallbackLlm(second.enabled ? [ask, main, second] : [ask, main]),
+  };
 }
 
 /** Pulls the first JSON object out of a model reply (models sometimes wrap it in prose or fences). */

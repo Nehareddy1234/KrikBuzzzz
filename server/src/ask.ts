@@ -32,7 +32,7 @@ noballs not now number of off on one or our out over overs partnership per pleas
 runs say score scored scorer scorers scores scoring second she show side situation six sixes so some stand status still strike
 striker surname take taken takes target team teams tell than thanks that the their them there these they this those to today top total
 two up us was we were what whats when where which who whos wicket wickets wide wides win winner winning with won yet you your far 1st 2nd
-1 2 s t bhai bro sir mate lost lose losing conceded concede given made make figure player players dismissal live ongoing`.split(/\s+/));
+1 2 s t bhai bro sir mate lost lose losing conceded concede dot dots given made make figure player players dismissal live ongoing`.split(/\s+/));
 
 function onlyKnownWords(q: string, f: MatchFacts): boolean {
   const names = [...f.match.teams, ...f.innings.flatMap((i) => [...i.batters, ...i.bowlers].map((p) => p.name))];
@@ -91,6 +91,11 @@ export function answerByRules(question: string, f: MatchFacts): string | null {
   if (/best bowler|most wickets|top wicket|leading wicket|best (bowling )?figures/.test(q)) {
     const best = pool.flatMap((i) => i.bowlers.map((b) => ({ ...b, inn: i }))).sort((a, b) => b.wickets - a.wickets || a.runs - b.runs)[0];
     return best ? `The best bowler${inn ? ` in ${innLabel(inn)}` : ''} is ${best.name} with ${best.wickets}/${best.runs} from ${best.overs} overs (economy ${best.economy}).` : null;
+  }
+  if (/\bdots?\b/.test(q)) {
+    const top = pool.flatMap((i) => i.bowlers.map((b) => ({ ...b, inn: i }))).sort((a, b) => b.dotBalls - a.dotBalls);
+    const tied = top.filter((b) => b.dotBalls === top[0].dotBalls);
+    return top[0]?.dotBalls ? `Most dot balls${inn ? ` in ${innLabel(inn)}` : ''}: ${tied.map((b) => b.name).join(' and ')} with ${top[0].dotBalls}${tied.length > 1 ? ' each' : ''}.` : 'No dot balls have been bowled yet.';
   }
   if (/who won|result|winner|won the match/.test(q))
     return f.match.result ? `${f.match.result}.` : `No result yet: the match is in progress. ${c.battingTeam} are ${c.score} after ${c.overs} overs.`;

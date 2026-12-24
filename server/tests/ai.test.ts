@@ -196,7 +196,7 @@ describe('AI on a live match', () => {
     // Seen live: these got the team score and a count of sixes
     for (const q of ['How many runs did Virat Kohli score?', 'how many runs did kohli score', 'Who hit the longest six in metres?', 'How fast was the last ball in km/h?', 'How many wickets has Bumrah taken?'])
       expect((await ask.ask('demo', q))!, q).toEqual({ answer: REFUSAL, source: 'refusal' });
-    for (const q of ["What's the score?", 'What is the current run rate?', 'Who has the most wickets?', 'how many wickets have fallen?', 'How many runs has R. Iyer scored?', 'Who is the best bowler in the first innings?', "What's the required rate?", 'how many fours have been hit?', 'What is the target?', 'who got out last?', 'Who won the match?', 'How many extras have been given?'])
+    for (const q of ["What's the score?", 'What is the current run rate?', 'Who has the most wickets?', 'how many wickets have fallen?', 'How many runs has R. Iyer scored?', 'Who is the best bowler in the first innings?', "What's the required rate?", 'how many fours have been hit?', 'What is the target?', 'who got out last?', 'Who won the match?', 'Which bowler has bowled the most dot balls?', 'How many extras have been given?'])
       expect((await ask.ask('demo', q))!.source, q).toBe('rules');
   });
 

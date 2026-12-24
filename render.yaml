@@ -33,6 +33,8 @@ services:
         value: openai/gpt-oss-20b
       - key: LLM_API_KEY
         sync: false           # paste your Groq key when Render asks
+      - key: LLM2_API_KEY
+        sync: false           # optional Gemini key: takes over commentary
 
 databases:
   - name: krikbuzz-db

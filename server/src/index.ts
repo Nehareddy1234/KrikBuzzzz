@@ -9,7 +9,7 @@ import { Simulator } from './simulator.js';
 import { createApp } from './app.js';
 import { Hub } from './hub.js';
 import { PredictionService } from './predictions.js';
-import { OpenAiCompatibleLlm } from './llm.js';
+import { createLlms } from './llm.js';
 import { LayeredModerator } from './moderation.js';
 import { SlidingWindowLimiter, type RateLimiter } from './ratelimit.js';
 import { CommentaryWorker } from './commentary.js';
@@ -40,10 +40,10 @@ if (config.redisUrl) {
   election = new LeaderElection(cmd, demo, instanceId);
 }
 
-const llm = new OpenAiCompatibleLlm();
+const { commentary: commentaryLlm, interactive: llm } = createLlms();
 const hub = new Hub(db, bus);
 const predictions = new PredictionService(db, bus);
-new CommentaryWorker(db, bus, llm, {
+new CommentaryWorker(db, bus, commentaryLlm, {
   minGapMs: 60_000 / config.llm.commentaryRpm,
   // Don't spend AI quota on an empty room. With Redis, fans may be on another instance, so assume someone is.
   hasAudience: () => Boolean(config.redisUrl) || hub.stats().clients > 0,
@@ -66,7 +66,7 @@ if (process.env.LOG_BALLS === 'true')
   });
 
 server.listen(config.port, () => {
-  console.log(`Krikbuzz API on :${config.port} as ${instanceId} (db: ${db.kind}, redis: ${config.redisUrl ? 'on' : 'off'}, llm: ${llm.enabled ? config.llm.model : 'off'}), WebSocket at /ws`);
+  console.log(`Krikbuzz API on :${config.port} as ${instanceId} (db: ${db.kind}, redis: ${config.redisUrl ? 'on' : 'off'}, llm: ${llm.enabled ? config.llm.askModel || config.llm.model : 'off'}, commentary: ${commentaryLlm.enabled ? (config.llm.second.apiKey ? config.llm.second.model : config.llm.model) : 'off'}), WebSocket at /ws`);
   if (!config.simulatorEnabled) return;
   if (election) election.start(); else demo.start();
 });
