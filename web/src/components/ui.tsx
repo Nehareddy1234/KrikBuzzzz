@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import type { Ball } from '../lib/api';
+import { Icon, type IconName } from './Icon';
 
 export const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(' ');
 
@@ -8,7 +9,7 @@ export function Button({ variant = 'primary', className, ...p }: ButtonHTMLAttri
     <button
       {...p}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex items-center justify-center gap-2 min-h-11 rounded-xl px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
         variant === 'primary' && 'bg-amber-400 text-pitch-950 hover:bg-amber-300',
         variant === 'ghost' && 'text-slate-300 hover:bg-pitch-700 hover:text-white',
         variant === 'subtle' && 'bg-pitch-700 text-slate-100 hover:bg-pitch-600',
@@ -19,7 +20,7 @@ export function Button({ variant = 'primary', className, ...p }: ButtonHTMLAttri
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cx('rounded-2xl border border-white/5 bg-pitch-800 p-4', className)}>{children}</section>;
+  return <section className={cx('rounded-2xl bg-pitch-800 p-4', className)}>{children}</section>;
 }
 
 export function Spinner({ label = 'Loading' }: { label?: string }) {
@@ -44,11 +45,11 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
   );
 }
 
-export function Empty({ title, hint, icon = '🏏' }: { title: string; hint?: string; icon?: string }) {
+export function Empty({ title, hint, icon = 'ball' }: { title: string; hint?: string; icon?: IconName }) {
   return (
     <div className="flex flex-col items-center gap-1 py-10 text-center">
-      <span aria-hidden className="text-3xl">{icon}</span>
-      <p className="font-medium text-slate-200">{title}</p>
+      <Icon name={icon} className="mb-1 h-9 w-9 text-amber-300" />
+      <p className="font-semibold text-slate-200">{title}</p>
       {hint && <p className="max-w-xs text-sm text-slate-400">{hint}</p>}
     </div>
   );
@@ -75,16 +76,16 @@ export function ballDescription(b: Ball): string {
 export function BallChip({ ball, size = 'md' }: { ball: Ball; size?: 'sm' | 'md' }) {
   const l = ballLabel(ball);
   const tone = ball.is_wicket ? 'bg-red-600 text-white'
-    : ball.runs_bat === 6 ? 'bg-violet-500 text-white'
-    : ball.runs_bat === 4 ? 'bg-emerald-500 text-pitch-950'
-    : ball.extra_type ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/40'
-    : ball.runs_bat === 0 ? 'bg-pitch-600 text-slate-300' : 'bg-slate-200 text-pitch-950';
+    : ball.runs_bat === 6 ? 'bg-amber-400 text-pitch-950'
+    : ball.runs_bat === 4 ? 'bg-emerald-300 text-pitch-950'
+    : ball.extra_type ? 'text-slate-200 ring-1 ring-inset ring-slate-400'
+    : ball.runs_bat === 0 ? 'bg-pitch-700 text-slate-300' : 'bg-pitch-600 text-slate-100';
   return (
     <span
       title={ballDescription(ball)}
       aria-label={ballDescription(ball)}
       className={cx('inline-flex shrink-0 items-center justify-center rounded-full font-bold tabular-nums',
-        size === 'md' ? 'h-8 min-w-8 px-1 text-xs' : 'h-6 min-w-6 px-1 text-[10px]', tone)}
+        size === 'md' ? 'h-9 min-w-9 px-1.5 text-sm' : 'h-6 min-w-6 px-1 text-[10px]', tone)}
     >
       {l}
     </span>

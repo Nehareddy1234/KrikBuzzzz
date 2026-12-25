@@ -3,8 +3,10 @@ import { computeScoreboard } from '@shared/scoreboard';
 import { api, ApiError, type Match } from './lib/api';
 import { useAuth } from './lib/auth';
 import { useMatch, type ConnStatus } from './lib/useMatch';
-import { Button, Card, ErrorBox, Skeleton, Spinner, cx } from './components/ui';
-import { ScoreHeader } from './components/ScoreHeader';
+import { Button, Card, ErrorBox, Skeleton, cx } from './components/ui';
+import { Icon } from './components/Icon';
+import { Moment } from './components/Moment';
+import { Crest, ScoreBar, ScoreHeader, scoreView } from './components/ScoreHeader';
 import { LiveTab } from './tabs/LiveTab';
 import { ScorecardTab } from './tabs/ScorecardTab';
 import { PredictTab } from './tabs/PredictTab';
@@ -37,11 +39,11 @@ export function AuthPage({ mode, next }: { mode: 'login' | 'signup'; next: strin
     } finally { setBusy(false); }
   };
 
-  const field = 'mt-1 w-full rounded-xl bg-pitch-700 px-3 py-2.5 text-sm placeholder:text-slate-500';
+  const field = 'mt-1 w-full rounded-xl bg-pitch-700 px-3 py-3 text-base placeholder:text-slate-500';
   return (
-    <main id="main" className="mx-auto max-w-sm px-4 py-10">
+    <main id="main" tabIndex={-1} className="mx-auto max-w-sm px-4 py-10">
       <Card>
-        <h1 ref={heading} tabIndex={-1} className="mb-1 text-xl font-bold">{mode === 'login' ? 'Welcome back' : 'Join Krikbuzz'}</h1>
+        <h1 ref={heading} tabIndex={-1} className="mb-1 font-score text-3xl font-bold">{mode === 'login' ? 'Welcome back' : 'Join Krikbuzz'}</h1>
         <p className="mb-5 text-sm text-slate-400">{mode === 'login' ? 'Sign in to predict overs and chat.' : 'Create a free fan account.'}</p>
         <form onSubmit={submit} className="space-y-4" noValidate={false}>
           {mode === 'signup' && (
@@ -76,15 +78,17 @@ export function MatchesPage() {
   const load = () => { setError(null); api<{ matches: Match[] }>('/matches').then((r) => setMatches(r.matches)).catch((e) => setError(e.message)); };
   useEffect(load, []);
   return (
-    <main id="main" className="mx-auto max-w-2xl space-y-3 px-4 py-6">
-      <h1 className="text-xl font-bold">Matches</h1>
-      {error ? <ErrorBox message={error} onRetry={load} /> : !matches ? <Skeleton className="h-20" /> : matches.map((m) => (
-        <a key={m.id} href={`#/match/${m.id}`} className="block rounded-2xl border border-white/5 bg-pitch-800 p-4 hover:border-amber-400/40">
-          <span className="flex items-center justify-between">
-            <span className="font-semibold">{m.title}</span>
-            {m.status !== 'completed' && <LiveDot />}
+    <main id="main" tabIndex={-1} className="mx-auto max-w-2xl space-y-4 px-4 py-6 outline-none">
+      <h1 className="font-score text-3xl font-bold">Matches</h1>
+      {error ? <ErrorBox message={error} onRetry={load} /> : !matches ? <Skeleton className="h-36 rounded-2xl" /> : matches.map((m) => (
+        <a key={m.id} href={`#/match/${m.id}`} className="outfield block rounded-2xl p-4 transition hover:brightness-110">
+          <span className="mb-3 flex items-center justify-between text-sm text-slate-300">
+            <span>{m.overs} overs a side</span>{m.status !== 'completed' && <LiveDot />}
           </span>
-          <span className="text-sm text-slate-400">T20 · {m.overs} overs · {m.result ?? 'In progress'}</span>
+          {[m.teamA, m.teamB].map((t) => (
+            <span key={t} className="mt-2 flex items-center gap-3 text-lg font-semibold"><Crest match={m} team={t} />{t}</span>
+          ))}
+          <span className="mt-4 block text-sm font-semibold text-amber-300">{m.result ?? 'Follow the match'}</span>
         </a>
       ))}
     </main>
@@ -92,29 +96,29 @@ export function MatchesPage() {
 }
 
 const LiveDot = () => (
-  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-400">
-    <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-red-500" />LIVE
+  <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-red-300">
+    <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-red-500" />Live
   </span>
 );
 
 // ---------------------------------------------------------------- Match centre
 
 const TABS = [
-  { id: 'live', label: 'Live', icon: '📡' },
-  { id: 'card', label: 'Scorecard', icon: '📋' },
-  { id: 'predict', label: 'Predict', icon: '🎯' },
-  { id: 'board', label: 'Board', icon: '🏆' },
-  { id: 'chat', label: 'Chat', icon: '💬' },
-  { id: 'ask', label: 'Ask', icon: '🤖' },
+  { id: 'live', label: 'Live', icon: 'live' },
+  { id: 'card', label: 'Scorecard', icon: 'card' },
+  { id: 'predict', label: 'Predict', icon: 'predict' },
+  { id: 'board', label: 'Leaders', icon: 'board' },
+  { id: 'chat', label: 'Chat', icon: 'chat' },
+  { id: 'ask', label: 'Ask', icon: 'ask' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
 const STATUS: Record<ConnStatus, { text: string; tone: string }> = {
   connecting: { text: 'Connecting…', tone: 'text-slate-400' },
   replaying: { text: 'Catching up…', tone: 'text-amber-300' },
-  live: { text: 'Live', tone: 'text-emerald-400' },
+  live: { text: 'Live', tone: 'text-red-300' },
   reconnecting: { text: 'Reconnecting…', tone: 'text-amber-300' },
-  offline: { text: 'Offline', tone: 'text-red-400' },
+  offline: { text: 'Offline', tone: 'text-slate-300' },
 };
 
 export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId; onTab: (t: TabId) => void }) {
@@ -135,50 +139,89 @@ export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId
     tabRefs.current[t]?.focus();
   };
 
+  // The slim score bar appears on phones once the full score has scrolled away, and always on other tabs.
+  const cardRef = useRef<HTMLElement>(null);
+  const [cardGone, setCardGone] = useState(false);
+  useEffect(() => {
+    const io = new IntersectionObserver(([e]) => setCardGone(!e.isIntersecting), { rootMargin: '-56px 0px 0px' });
+    if (cardRef.current) io.observe(cardRef.current);
+    return () => io.disconnect();
+  }, []);
+
+  const last = m.balls.at(-1);
+  const view = scoreView(m.match, board, m.balls, m.matchResult);
+  // Balls left before the open over starts, when it directly follows the current one.
+  const ballsToLock = last && m.open && m.open.innings === last.innings && m.open.over === last.over + 1 ? 6 - last.ball_in_over : null;
   const st = STATUS[m.status];
+  const status = (
+    <span className={cx('flex shrink-0 items-center gap-1.5 text-xs font-semibold', st.tone)}>
+      <span aria-hidden className={cx('h-2 w-2 rounded-full bg-current', m.status === 'live' && 'animate-pulse')} />{st.text}
+    </span>
+  );
   return (
-    <main id="main" className="mx-auto max-w-2xl pb-24 sm:pb-6">
-      <div className="sticky top-0 z-10 border-b border-white/5 bg-pitch-900/95 px-4 pt-3 pb-3 backdrop-blur">
-        <div className="mb-2 flex items-center justify-between text-xs">
-          <h1 className="truncate font-semibold text-slate-300">{m.match?.title ?? 'Loading match…'}</h1>
-          <span role="status" className={cx('flex shrink-0 items-center gap-1.5 font-medium', st.tone)}>
-            <span aria-hidden className={cx('h-2 w-2 rounded-full bg-current', m.status === 'live' && 'animate-pulse')} />{st.text}
-          </span>
-        </div>
-        {m.loadError && !m.match ? <ErrorBox message={m.loadError} onRetry={m.refresh} /> : <ScoreHeader match={m.match} board={board} balls={m.balls} result={m.matchResult} />}
+    <main id="main" tabIndex={-1} className="mx-auto max-w-6xl pb-24 outline-none sm:pb-10">
+      <h1 className="sr-only">{m.match?.title ?? 'Loading match…'}</h1>
+      <p role="status" className="sr-only">{st.text}</p>
+      <p className="sr-only" aria-live="polite" aria-atomic="true">{view?.spoken}</p>
+      <Moment ball={last} live={m.status === 'live'} />
+
+      <div className={cx('fixed inset-x-0 top-0 z-20 bg-pitch-900 shadow-lg shadow-black/30 lg:hidden', !(cardGone && tab === 'live') && 'hidden')}>
+        <ScoreBar match={m.match} board={board} balls={m.balls} result={m.matchResult} status={status} />
       </div>
-
-      {/* Tabs: a bottom bar on phones, a top row on larger screens. */}
-      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-pitch-900/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:px-4 sm:pt-3">
-        <div role="tablist" aria-label="Match sections" onKeyDown={onKey} className="mx-auto grid max-w-2xl grid-cols-6 sm:flex sm:gap-1">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              ref={(el) => { tabRefs.current[t.id] = el; }}
-              role="tab"
-              id={`tab-${t.id}`}
-              aria-selected={tab === t.id}
-              aria-controls={`panel-${t.id}`}
-              tabIndex={tab === t.id ? 0 : -1}
-              onClick={() => onTab(t.id)}
-              className={cx('flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium sm:flex-row sm:gap-1.5 sm:rounded-full sm:px-3 sm:py-1.5 sm:text-sm',
-                tab === t.id ? 'text-amber-300 sm:bg-amber-400 sm:text-pitch-950' : 'text-slate-400 hover:text-white')}
-            >
-              <span aria-hidden className="text-base sm:text-sm">{t.icon}</span>{t.label}
-            </button>
-          ))}
+      {tab !== 'live' && (
+        <div className="sticky top-0 z-20 bg-pitch-900 lg:hidden">
+          <ScoreBar match={m.match} board={board} balls={m.balls} result={m.matchResult} status={status} />
         </div>
-      </nav>
+      )}
 
-      <section role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="px-4 pt-4">
-        {tab === 'live' && <LiveTab balls={m.balls} summaries={m.summaries} cycle={m.cycle} loading={m.status !== 'live' && !m.balls.length} />}
-        {tab === 'card' && <ScorecardTab board={board} />}
-        {tab === 'predict' && <PredictTab matchId={matchId} user={user} open={m.open} lastOver={m.lastOver} onOpenChange={m.setOpen} onSignIn={signIn} />}
-        {tab === 'board' && <LeaderboardTab rows={m.leaderboard} user={user} />}
-        {tab === 'chat' && <ChatTab matchId={matchId} user={user} messages={m.chat} onSent={m.addChat} onSignIn={signIn} />}
-        {tab === 'ask' && <AskTab matchId={matchId} />}
-      </section>
-      {m.status === 'connecting' && !m.balls.length && <div className="px-4 pt-4"><Spinner label="Connecting to the match…" /></div>}
+      {(m.status === 'offline' || m.status === 'reconnecting') && m.balls.length > 0 && (
+        <p className="mx-4 mt-3 rounded-xl bg-pitch-700 px-4 py-2.5 text-sm">
+          {m.status === 'offline' ? "You're offline. This is the last score we have." : 'Connection lost. Reconnecting; you won\'t miss a ball.'}
+        </p>
+      )}
+      {m.loadError && !m.match && <div className="px-4 pt-3"><ErrorBox message={m.loadError} onRetry={m.refresh} /></div>}
+
+      <div className="lg:grid lg:grid-cols-[23rem_minmax(0,1fr)] lg:items-start lg:gap-6 lg:px-4 lg:pt-3">
+        <aside ref={cardRef} aria-label="Score" className={cx('mx-4 mt-2 overflow-hidden rounded-2xl bg-pitch-800 lg:sticky lg:top-4 lg:mx-0 lg:mt-0 lg:block', tab !== 'live' && 'hidden')}>
+          <div className="flex items-center justify-between px-4 py-2.5 text-xs text-slate-300">
+            <span>{m.match ? `${m.match.overs} overs a side` : 'Loading match…'}</span>{status}
+          </div>
+          <ScoreHeader match={m.match} board={board} balls={m.balls} result={m.matchResult} />
+        </aside>
+
+        <div className="min-w-0">
+          {/* Tabs: a bottom bar on phones, a top row on larger screens. */}
+          <nav aria-label="Match" className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-pitch-900 pb-[env(safe-area-inset-bottom)] sm:static sm:border-0 sm:bg-transparent sm:px-4 sm:pt-4 lg:px-0 lg:pt-0">
+            <div role="tablist" aria-label="Match sections" onKeyDown={onKey} className="grid grid-cols-6 sm:flex sm:gap-1 sm:rounded-2xl sm:bg-pitch-900 sm:p-1">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  ref={(el) => { tabRefs.current[t.id] = el; }}
+                  role="tab"
+                  id={`tab-${t.id}`}
+                  aria-selected={tab === t.id}
+                  aria-controls={`panel-${t.id}`}
+                  tabIndex={tab === t.id ? 0 : -1}
+                  onClick={() => onTab(t.id)}
+                  className={cx('flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition sm:min-h-11 sm:flex-1 sm:flex-row sm:gap-1.5 sm:rounded-xl sm:text-sm',
+                    tab === t.id ? 'text-amber-300 sm:bg-pitch-700' : 'text-slate-400 hover:text-slate-100')}
+                >
+                  <Icon name={t.icon} className="h-5 w-5 sm:hidden md:block" />{t.label}
+                </button>
+              ))}
+            </div>
+          </nav>
+
+          <section role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="px-4 pt-4 lg:px-0">
+            {tab === 'live' && <LiveTab balls={m.balls} summaries={m.summaries} cycle={m.cycle} loading={m.status !== 'live' && !m.balls.length} />}
+            {tab === 'card' && <ScorecardTab match={m.match} board={board} />}
+            {tab === 'predict' && <PredictTab matchId={matchId} user={user} open={m.open} ballsToLock={ballsToLock} lastOver={m.lastOver} onOpenChange={m.setOpen} onSignIn={signIn} />}
+            {tab === 'board' && <LeaderboardTab rows={m.leaderboard} user={user} />}
+            {tab === 'chat' && <ChatTab matchId={matchId} user={user} messages={m.chat} onSent={m.addChat} onSignIn={signIn} />}
+            {tab === 'ask' && <AskTab matchId={matchId} />}
+          </section>
+        </div>
+      </div>
     </main>
   );
 }

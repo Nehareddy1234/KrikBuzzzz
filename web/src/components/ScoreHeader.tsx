@@ -1,80 +1,133 @@
-import type { Scoreboard } from '@shared/scoreboard';
+import type { ReactNode } from 'react';
+import type { InningsCard, Scoreboard } from '@shared/scoreboard';
 import type { Ball, Match } from '../lib/api';
-import { BallChip, Skeleton } from './ui';
+import { initials, teamColor } from '../lib/teams';
+import { BallChip, Skeleton, cx } from './ui';
 
-export function ScoreHeader({ match, board, balls, result }: { match: Match | null; board: Scoreboard; balls: Ball[]; result: string | null }) {
+export function Crest({ match, team, small }: { match: Match | null; team: string; small?: boolean }) {
+  return (
+    <span aria-hidden style={{ background: teamColor(match, team) }}
+      className={cx('grid shrink-0 place-items-center rounded-lg font-score font-bold text-pitch-950', small ? 'h-8 w-8 text-sm' : 'h-10 w-10 text-lg')}>
+      {initials(team)}
+    </span>
+  );
+}
+
+/** Everything the score displays need, worked out once. */
+export function scoreView(match: Match | null, board: Scoreboard, balls: Ball[], result: string | null) {
   const cur = board.current;
   const last = balls.at(-1);
-  const first = board.innings.find((i) => i.innings === 1);
+  if (!cur || !last) return null;
+  const overs = match?.overs ?? 20;
+  const ballsLeft = overs * 6 - cur.legalBalls;
+  const need = board.target ? Math.max(0, board.target - cur.runs) : null;
+  const chase = need === null ? null : `Need ${need} from ${ballsLeft} balls`;
+  const spoken = `${cur.battingTeam} ${cur.runs} for ${cur.wickets} after ${cur.overs} overs` +
+    (need !== null ? `, need ${need} from ${ballsLeft} balls` : '') + (result ? `. ${result}` : '');
+  return { cur, last, overs, need, chase, spoken };
+}
 
-  if (!cur || !last) {
+/** Slim bar that stays on screen, so the score is always visible without covering the page. */
+export function ScoreBar({ match, board, balls, result, status }: { match: Match | null; board: Scoreboard; balls: Ball[]; result: string | null; status: ReactNode }) {
+  const v = scoreView(match, board, balls, result);
+  return (
+    <div className="flex h-14 items-center gap-3 px-4">
+      {v ? (
+        <>
+          <Crest small match={match} team={v.cur.battingTeam} />
+          <p aria-hidden className="flex items-baseline gap-1.5 font-score tabular-nums">
+            <span className="text-2xl font-bold">{v.cur.runs}/{v.cur.wickets}</span>
+            <span className="text-base text-slate-400">{v.cur.overs}</span>
+          </p>
+          <p aria-hidden className="min-w-0 flex-1 truncate text-right text-xs text-amber-200">{result ?? v.chase ?? `Run rate ${v.cur.runRate.toFixed(2)}`}</p>
+        </>
+      ) : <span className="flex-1"><Skeleton className="h-6 w-28" /></span>}
+      {status}
+    </div>
+  );
+}
+
+function TeamRow({ match, team, inn, batting }: { match: Match | null; team: string; inn?: InningsCard; batting: boolean }) {
+  return (
+    <div className="flex items-center gap-3">
+      <Crest match={match} team={team} />
+      <span className={cx('min-w-0 flex-1 leading-tight', batting ? 'font-semibold' : 'text-slate-300')}>{team}</span>
+      {inn ? (
+        <span className="flex items-baseline gap-2 font-score tabular-nums">
+          {batting
+            ? <span key={`${inn.runs}/${inn.wickets}`} className="animate-pop text-5xl leading-none font-bold">{inn.runs}/{inn.wickets}</span>
+            : <span className="text-2xl font-semibold text-slate-300">{inn.runs}/{inn.wickets}</span>}
+          <span className="w-10 text-right text-lg text-slate-400">{inn.overs}</span>
+        </span>
+      ) : <span className="text-sm text-slate-400">Yet to bat</span>}
+    </div>
+  );
+}
+
+const Stat = ({ label, value }: { label: string; value: string }) => (
+  <div><dt className="text-xs text-slate-400">{label}</dt><dd className="font-score text-xl font-semibold tabular-nums">{value}</dd></div>
+);
+
+export function ScoreHeader({ match, board, balls, result }: { match: Match | null; board: Scoreboard; balls: Ball[]; result: string | null }) {
+  const v = scoreView(match, board, balls, result);
+  if (!v) {
     return (
-      <div className="space-y-3" aria-busy="true">
-        <p className="text-sm text-slate-400">{match ? match.title : <Skeleton className="h-4 w-48" />}</p>
-        <Skeleton className="h-10 w-40" />
-        <p className="text-sm text-slate-400">Waiting for the first ball…</p>
+      <div className="space-y-3 p-4" aria-busy="true">
+        <Skeleton className="h-10" /><Skeleton className="h-10" />
+        <p className="text-sm text-slate-300">Waiting for the first ball…</p>
       </div>
     );
   }
-
+  const { cur, last } = v;
+  const teams = match ? [match.teamA, match.teamB] : [cur.battingTeam];
   const atCrease = [last.batter, last.non_striker].filter((n) => n !== last.dismissed);
   const batters = cur.batters.filter((b) => atCrease.includes(b.name));
   const bowler = cur.bowlers.find((b) => b.name === last.bowler);
   const thisOver = balls.filter((b) => b.innings === last.innings && b.over === last.over);
-  const ballsLeft = (match?.overs ?? 20) * 6 - cur.legalBalls;
-  const need = board.target ? Math.max(0, board.target - cur.runs) : null;
-  const spoken = `${cur.battingTeam} ${cur.runs} for ${cur.wickets} after ${cur.overs} overs` +
-    (need !== null ? `, need ${need} from ${ballsLeft} balls` : '') + (result ? `. ${result}` : '');
+  const overRuns = thisOver.reduce((s, b) => s + b.runs_bat + b.extras, 0);
 
   return (
-    <div className="space-y-3">
-      {/* Screen readers hear score changes without the visual detail. */}
-      <p className="sr-only" aria-live="polite" aria-atomic="true">{spoken}</p>
-
-      <div className="flex items-end justify-between gap-3" aria-hidden>
-        <div className="min-w-0">
-          <p className="truncate text-xs font-medium uppercase tracking-wider text-slate-400">
-            {cur.battingTeam} · Innings {cur.innings}
-          </p>
-          <p className="flex items-baseline gap-2">
-            <span key={cur.runs + '/' + cur.wickets} className="animate-pop text-4xl font-extrabold tabular-nums">{cur.runs}/{cur.wickets}</span>
-            <span className="text-base text-slate-400 tabular-nums">({cur.overs} ov)</span>
-          </p>
-        </div>
-        <dl className="grid shrink-0 grid-cols-2 gap-x-4 gap-y-0.5 text-right text-xs tabular-nums">
-          <dt className="text-slate-400">CRR</dt><dd className="font-semibold">{cur.runRate.toFixed(2)}</dd>
-          {board.target !== null && <><dt className="text-slate-400">Target</dt><dd className="font-semibold">{board.target}</dd></>}
-          {board.requiredRunRate !== null && <><dt className="text-slate-400">RRR</dt><dd className="font-semibold">{board.requiredRunRate.toFixed(2)}</dd></>}
+    <div>
+      {/* Visual only: MatchPage announces the score to screen readers in one sentence. */}
+      <div aria-hidden className="outfield space-y-3 p-4">
+        {teams.map((t) => <TeamRow key={t} match={match} team={t} batting={t === cur.battingTeam} inn={board.innings.find((i) => i.battingTeam === t)} />)}
+        {result ? <p className="rounded-lg bg-amber-400 px-3 py-2 text-center font-semibold text-pitch-950">{result}</p>
+          : v.need !== null && board.target && (
+            <div>
+              <p className="mb-1.5 font-semibold text-amber-200">{v.chase}</p>
+              <span className="block h-1.5 overflow-hidden rounded-full bg-pitch-950/60">
+                <span className="block h-full rounded-full transition-[width] duration-500"
+                  style={{ width: `${Math.min(100, (cur.runs / board.target) * 100)}%`, background: teamColor(match, cur.battingTeam) }} />
+              </span>
+            </div>
+          )}
+        <dl className="flex gap-6">
+          <Stat label="Run rate" value={cur.runRate.toFixed(2)} />
+          {board.target !== null && <Stat label="Target" value={String(board.target)} />}
+          {!result && board.requiredRunRate !== null && <Stat label="Required" value={board.requiredRunRate.toFixed(2)} />}
         </dl>
       </div>
 
-      {result ? (
-        <p className="rounded-lg bg-emerald-500/15 px-3 py-2 text-sm font-semibold text-emerald-300">🏆 {result}</p>
-      ) : need !== null ? (
-        <p className="text-sm text-amber-200">{cur.battingTeam} need <b>{need}</b> from <b>{ballsLeft}</b> balls</p>
-      ) : null}
-      {cur.innings === 2 && first && <p className="text-xs text-slate-400">{first.battingTeam} {first.runs}/{first.wickets} ({first.overs})</p>}
-
-      <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-        <ul className="space-y-0.5" aria-label="Batters at the crease">
+      <div className="space-y-3 p-4 text-sm">
+        <ul aria-label="Batters at the crease" className="space-y-1.5">
           {batters.map((b) => (
             <li key={b.name} className="flex justify-between gap-2 tabular-nums">
-              <span className="truncate">{b.name}{b.name === last.batter && !last.is_wicket ? ' *' : ''}</span>
-              <span className="text-slate-300">{b.runs} <span className="text-slate-500">({b.balls})</span></span>
+              <span className="truncate">{b.name}{b.name === last.batter && !last.is_wicket && <span className="text-amber-300" title="Faced the last ball"> *</span>}</span>
+              <span><b>{b.runs}</b> <span className="text-slate-400">({b.balls})</span></span>
             </li>
           ))}
         </ul>
         {bowler && (
-          <p className="flex justify-between gap-2 tabular-nums sm:flex-col sm:items-end">
-            <span className="truncate text-slate-300">🎯 {bowler.name}</span>
-            <span className="text-slate-400">{bowler.wickets}-{bowler.runs} ({bowler.overs})</span>
+          <p className="flex justify-between gap-2 border-t border-white/10 pt-2.5 tabular-nums">
+            <span className="truncate text-slate-300"><span className="sr-only">Bowling: </span>{bowler.name}</span>
+            <span><b>{bowler.wickets}/{bowler.runs}</b> <span className="text-slate-400">({bowler.overs})</span></span>
           </p>
         )}
-      </div>
-
-      <div className="flex items-center gap-2 overflow-x-auto pb-1" aria-label={`Over ${last.over}`}>
-        <span className="shrink-0 text-xs text-slate-500">Over {last.over}</span>
-        {thisOver.map((b) => <span key={b.seq} className="animate-pop"><BallChip ball={b} /></span>)}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-3" role="group" aria-label={`Over ${last.over}, ${overRuns} runs`}>
+          <span className="mr-1 shrink-0 text-xs text-slate-400">Over {last.over}</span>
+          {thisOver.map((b) => <span key={b.seq} className="animate-pop"><BallChip ball={b} /></span>)}
+          <span aria-hidden className="ml-auto shrink-0 pl-2 text-xs text-slate-300 tabular-nums">{overRuns} runs</span>
+        </div>
       </div>
     </div>
   );

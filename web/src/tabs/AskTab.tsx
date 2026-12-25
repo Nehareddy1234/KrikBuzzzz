@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../lib/api';
+import { Icon } from '../components/Icon';
 import { Button, Card, cx } from '../components/ui';
 
 interface QA { id: number; q: string; a?: string; source?: string; error?: string }
@@ -54,6 +55,8 @@ export function AskTab({ matchId }: { matchId: string }) {
   return (
     <div className="space-y-4">
       <Card>
+        <h2 className="font-score text-2xl font-bold">Ask the match</h2>
+        <p className="mb-3 text-sm text-slate-300">Answers come only from this match's recorded balls. If the data can't answer, it says so.</p>
         <form onSubmit={submit} className="flex gap-2">
           <label htmlFor="ask-input" className="sr-only">Ask a question about this match</label>
           <input
@@ -62,30 +65,30 @@ export function AskTab({ matchId }: { matchId: string }) {
             onChange={(e) => setQ(e.target.value)}
             maxLength={300}
             placeholder="Ask about this match…"
-            className="min-w-0 flex-1 rounded-xl bg-pitch-700 px-3 py-2.5 text-sm placeholder:text-slate-500"
+            className="min-w-0 flex-1 rounded-xl bg-pitch-700 px-3 py-2.5 text-base placeholder:text-slate-500"
           />
           {SpeechRecognition && (
             <Button type="button" variant="subtle" onClick={listen} aria-pressed={listening} aria-label={listening ? 'Stop listening' : 'Ask by voice'}>
-              <span aria-hidden>{listening ? '⏹' : '🎙️'}</span>
+              <Icon name={listening ? 'stop' : 'mic'} />
             </Button>
           )}
           <Button type="submit" disabled={!q.trim() || busy}>Ask</Button>
         </form>
-        <div className="mt-3 flex flex-wrap gap-2" aria-label="Suggested questions">
+        {listening && <p role="status" className="mt-2 text-sm text-amber-300">Listening… ask your question.</p>}
+        <div role="group" className="mt-3 flex flex-wrap gap-2" aria-label="Suggested questions">
           {SUGGESTIONS.map((s) => (
-            <button key={s} onClick={() => ask(s)} disabled={busy} className="rounded-full bg-pitch-700 px-3 py-1 text-xs text-slate-200 hover:bg-pitch-600 disabled:opacity-50">{s}</button>
+            <button key={s} onClick={() => ask(s)} disabled={busy} className="rounded-full bg-pitch-700 px-3.5 py-2 text-sm text-slate-200 hover:bg-pitch-600 disabled:opacity-50">{s}</button>
           ))}
         </div>
-        <p className="mt-3 text-xs text-slate-500">Answers come only from this match's recorded balls. If the data can't answer, it says so instead of guessing.</p>
       </Card>
 
       <ol className="space-y-3" aria-live="polite" aria-label="Answers">
         {items.map((x) => (
-          <li key={x.id} className="animate-fade-in space-y-1">
-            <p className="text-sm font-medium text-slate-200">Q: {x.q}</p>
+          <li key={x.id} className="animate-fade-in rounded-2xl bg-pitch-900 p-4">
+            <p className="mb-1.5 text-sm text-slate-300">{x.q}</p>
             {x.error ? <p role="alert" className="text-sm text-red-300">{x.error}</p>
-              : x.a === undefined ? <p className="text-sm text-slate-500">Thinking…</p>
-              : <p className={cx('rounded-xl px-3 py-2 text-sm', x.source === 'refusal' ? 'bg-pitch-700 text-slate-300' : 'bg-emerald-500/10 text-emerald-100')}>{x.a}</p>}
+              : x.a === undefined ? <p className="text-sm text-slate-400">Checking the scorebook…</p>
+              : <p className={cx(x.source === 'refusal' ? 'text-sm text-slate-300' : 'text-lg leading-snug font-medium')}>{x.a}</p>}
           </li>
         ))}
       </ol>

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError, type ChatMessage, type User } from '../lib/api';
+import { Icon } from '../components/Icon';
 import { Button, Empty, cx } from '../components/ui';
 
 const MAX = 280;
@@ -48,7 +49,7 @@ export function ChatTab({ matchId, user, messages, onSent, onSignIn }: {
   };
 
   return (
-    <div className="flex h-[calc(100dvh-22rem)] min-h-80 flex-col rounded-2xl bg-pitch-800">
+    <div className="flex h-[calc(100dvh-13.5rem)] min-h-80 flex-col overflow-hidden rounded-2xl bg-pitch-900 lg:h-[calc(100dvh-10rem)]">
       <ol
         ref={listRef}
         role="log"
@@ -57,22 +58,22 @@ export function ChatTab({ matchId, user, messages, onSent, onSignIn }: {
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
         className="flex-1 space-y-2 overflow-y-auto p-3"
       >
-        {!messages.length && <li><Empty icon="💬" title="Quiet in here" hint="Be the first to say something about the match." /></li>}
+        {!messages.length && <li><Empty icon="chat" title="No messages yet" hint="Start the conversation about this match." /></li>}
         {messages.map((m) => {
           const mine = m.userId === user?.id;
           return (
             <li key={m.id} className={cx('flex flex-col', mine ? 'items-end' : 'items-start')}>
-              <span className="px-1 text-[11px] text-slate-500">{mine ? 'You' : m.name} · {time(m.createdAt)}</span>
-              <p className={cx('max-w-[85%] rounded-2xl px-3 py-2 text-sm break-words', mine ? 'rounded-br-sm bg-amber-400 text-pitch-950' : 'rounded-bl-sm bg-pitch-700')}>{m.text}</p>
+              <span className="px-1 text-xs text-slate-400">{mine ? 'You' : m.name} · {time(m.createdAt)}</span>
+              <p className={cx('max-w-[85%] rounded-2xl px-3.5 py-2 text-[15px] break-words', mine ? 'rounded-br-sm bg-amber-400 text-pitch-950' : 'rounded-bl-sm bg-pitch-700')}>{m.text}</p>
             </li>
           );
         })}
       </ol>
 
       {user ? (
-        <form onSubmit={send} className="border-t border-white/5 p-3">
+        <form onSubmit={send} className="bg-pitch-800 p-3">
           {error && (
-            <p role="alert" className={cx('mb-2 rounded-lg px-3 py-2 text-xs', error.kind === 'blocked' ? 'bg-red-500/15 text-red-200' : 'bg-amber-500/15 text-amber-200')}>
+            <p role="alert" className={cx('mb-2 rounded-lg px-3 py-2 text-sm', error.kind === 'blocked' ? 'bg-red-500/15 text-red-200' : 'bg-amber-500/15 text-amber-200')}>
               {error.msg}{cooldown > 0 && ` Try again in ${cooldown}s.`}
             </p>
           )}
@@ -86,14 +87,14 @@ export function ChatTab({ matchId, user, messages, onSent, onSignIn }: {
               placeholder="Say something about the match…"
               autoComplete="off"
               aria-describedby="chat-count"
-              className="min-w-0 flex-1 rounded-xl bg-pitch-700 px-3 py-2.5 text-sm placeholder:text-slate-500"
+              className="min-w-0 flex-1 rounded-xl bg-pitch-700 px-3 py-2.5 text-base placeholder:text-slate-500"
             />
-            <Button type="submit" disabled={!text.trim() || sending || cooldown > 0}>{sending ? 'Sending…' : cooldown ? `${cooldown}s` : 'Send'}</Button>
+            <Button type="submit" disabled={!text.trim() || sending || cooldown > 0}>{cooldown ? `${cooldown}s` : <><Icon name="send" />{sending ? 'Sending…' : 'Send'}</>}</Button>
           </div>
-          <p id="chat-count" className={cx('mt-1 text-right text-[11px]', text.length > MAX - 20 ? 'text-amber-300' : 'text-slate-500')}>{text.length}/{MAX}</p>
+          <p id="chat-count" className={cx('mt-1 text-right text-xs', text.length > MAX - 60 ? 'text-amber-300' : 'sr-only')}>{text.length}/{MAX}</p>
         </form>
       ) : (
-        <div className="flex items-center justify-between gap-3 border-t border-white/5 p-3 text-sm text-slate-400">
+        <div className="flex items-center justify-between gap-3 bg-pitch-800 p-3 text-sm text-slate-300">
           <span>Sign in to join the chat.</span>
           <Button onClick={onSignIn}>Sign in</Button>
         </div>

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, BUCKETS, type Bucket, type OpenOver, type Prediction, type User } from '../lib/api';
 import type { OverResult } from '../lib/useMatch';
+import { Icon } from '../components/Icon';
 import { Button, Card, Empty, ErrorBox, Spinner, cx } from '../components/ui';
 
-const LABEL: Record<Bucket, string> = { '0-5': '0–5 runs', '6-10': '6–10 runs', '11+': '11+ runs' };
+const HINT: Record<Bucket, string> = { '0-5': 'Tight over', '6-10': 'Steady', '11+': 'Big hitting' };
 
-export function PredictTab({ matchId, user, open, lastOver, onOpenChange, onSignIn }: {
-  matchId: string; user: User | null; open: OpenOver | null | undefined; lastOver: OverResult | null;
+export function PredictTab({ matchId, user, open, ballsToLock, lastOver, onOpenChange, onSignIn }: {
+  matchId: string; user: User | null; open: OpenOver | null | undefined; ballsToLock: number | null; lastOver: OverResult | null;
   onOpenChange: (o: OpenOver | null) => void; onSignIn: () => void;
 }) {
   const [mine, setMine] = useState<Prediction[] | null>(null);
@@ -28,7 +29,7 @@ export function PredictTab({ matchId, user, open, lastOver, onOpenChange, onSign
   if (!user)
     return (
       <Card className="text-center">
-        <Empty icon="🎯" title="Predict every over" hint="Guess how many runs the next over will go for. 10 points for the right range, 3 for the one next to it." />
+        <Empty icon="predict" title="Predict every over" hint="Guess how many runs the next over will go for. 10 points for the right range, 3 for the one next to it." />
         <Button onClick={onSignIn}>Sign in to play</Button>
       </Card>
     );
@@ -55,6 +56,9 @@ export function PredictTab({ matchId, user, open, lastOver, onOpenChange, onSign
 
   const myLast = lastOver && mine?.find((p) => p.cycle === lastOver.cycle && p.innings === lastOver.innings && p.over === lastOver.over);
 
+  const scored = mine?.filter((p) => p.points !== null) ?? [];
+  const stats = [['Points', scored.reduce((n, p) => n + p.points!, 0)], ['Spot on', scored.filter((p) => p.points === 10).length], ['Overs played', scored.length]] as const;
+
   return (
     <div className="space-y-4">
       {lastOver && (
@@ -73,11 +77,14 @@ export function PredictTab({ matchId, user, open, lastOver, onOpenChange, onSign
 
       <Card>
         {open === undefined ? <Spinner /> : open === null ? (
-          <Empty icon="⏸️" title="Predictions are closed" hint="The match is over. A new match starts in a few seconds." />
+          <Empty icon="clock" title="Predictions are closed" hint="The match is over. A new match starts in a few seconds." />
         ) : (
           <>
-            <h2 className="text-base font-semibold">How many runs in innings {open.innings}, over {open.over}?</h2>
-            <p className="mb-3 text-xs text-slate-400">Locks the moment the over's first ball is bowled.</p>
+            <h2 className="font-score text-2xl font-bold">How many runs in over {open.over}?</h2>
+            <p className="mt-0.5 mb-4 flex items-center gap-1.5 text-sm text-slate-300">
+              <Icon name="clock" className="h-4 w-4 text-amber-300" />
+              {ballsToLock === null ? `Innings ${open.innings}. Locks at the first ball of the over.` : ballsToLock <= 0 ? 'Locks at the next ball' : `Locks after ${ballsToLock} more ball${ballsToLock > 1 ? 's' : ''}`}
+            </p>
             <div role="group" aria-label="Runs range" className="grid grid-cols-3 gap-2">
               {BUCKETS.map((b) => {
                 const chosen = picked && picked.bucket === b;
@@ -87,21 +94,29 @@ export function PredictTab({ matchId, user, open, lastOver, onOpenChange, onSign
                     aria-pressed={Boolean(chosen)}
                     disabled={Boolean(picked) || busy !== null}
                     onClick={() => submit(b)}
-                    className={cx('rounded-xl border px-2 py-4 text-center transition',
+                    className={cx('rounded-xl border-2 px-2 py-5 text-center transition',
                       chosen ? 'border-amber-400 bg-amber-400 text-pitch-950'
-                        : 'border-white/10 bg-pitch-700 hover:border-amber-400/60 disabled:opacity-50')}
+                        : 'border-transparent bg-pitch-700 hover:border-amber-400/60 disabled:opacity-50')}
                   >
-                    <span className="block text-lg font-bold">{b}</span>
-                    <span className="text-xs opacity-80">{busy === b ? 'Saving…' : LABEL[b].replace(/^[^ ]+ /, '')}</span>
+                    <span className="block font-score text-3xl leading-none font-bold">{b}</span>
+                    <span className="mt-1.5 block text-xs">{busy === b ? 'Saving…' : HINT[b]}</span>
                   </button>
                 );
               })}
             </div>
-            {picked && <p className="mt-3 text-sm text-emerald-300" role="status">✓ Locked in: {picked.bucket}. Results after the over.</p>}
+            {picked && <p className="mt-3 flex items-center gap-1.5 text-sm text-emerald-300" role="status"><Icon name="check" className="h-4 w-4" />You picked {picked.bucket}. Points come after the over.</p>}
             {error && <div className="mt-3"><ErrorBox message={error} /></div>}
           </>
         )}
       </Card>
+
+      {scored.length > 0 && (
+        <dl className="grid grid-cols-3 rounded-2xl bg-pitch-800 py-3 text-center">
+          {stats.map(([label, value]) => (
+            <div key={label} className="flex flex-col-reverse"><dt className="text-xs text-slate-400">{label}</dt><dd className="font-score text-3xl leading-tight font-bold tabular-nums">{value}</dd></div>
+          ))}
+        </dl>
+      )}
 
       <section aria-labelledby="my-preds">
         <h2 id="my-preds" className="mb-2 text-sm font-semibold text-slate-300">Your predictions</h2>
@@ -110,10 +125,10 @@ export function PredictTab({ matchId, user, open, lastOver, onOpenChange, onSign
         ) : (
           <ul className="divide-y divide-white/5 rounded-2xl bg-pitch-800 text-sm">
             {mine.slice(0, 20).map((p) => (
-              <li key={p.id} className="flex items-center justify-between px-4 py-2 tabular-nums">
-                <span className="text-slate-300">Inn {p.innings} · Over {p.over}</span>
+              <li key={p.id} className="flex items-center justify-between px-4 py-3 tabular-nums">
+                <span className="text-slate-300">Innings {p.innings}, over {p.over}</span>
                 <span>{p.bucket}</span>
-                <span className={cx('w-16 text-right font-semibold', p.points ? 'text-emerald-300' : 'text-slate-500')}>
+                <span className={cx('w-16 text-right font-semibold', p.points ? 'text-emerald-300' : 'text-slate-400')}>
                   {p.points === null ? 'pending' : `+${p.points}`}
                 </span>
               </li>

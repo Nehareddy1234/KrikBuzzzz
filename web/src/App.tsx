@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './lib/auth';
 import { AuthPage, MatchPage, MatchesPage, go, isTab } from './pages';
 import { Button } from './components/ui';
+import { Icon } from './components/Icon';
 
 /** Tiny hash router: #/  #/match/:id/:tab  #/login?next=  #/signup?next= */
 function useHashRoute() {
@@ -31,11 +32,11 @@ function Shell() {
   return (
     <>
       <a href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only-focusable fixed top-2 left-2 z-50 rounded bg-amber-400 px-3 py-2 text-pitch-950">Skip to content</a>
-      <header className="border-b border-white/5 bg-pitch-950">
-        <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-2.5">
-          <a href="#/" className="flex items-center gap-2 font-extrabold tracking-tight">
-            <span aria-hidden className="grid h-7 w-7 place-items-center rounded-full bg-red-600 text-sm">🏏</span>
-            Krikbuzz <span className="text-red-500">Live</span>
+      <header className="bg-pitch-950">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-1.5">
+          <a href="#/" className="flex items-center gap-2 min-h-11 font-score text-2xl font-bold">
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-red-600 text-white"><Icon name="ball" className="h-5 w-5" /></span>
+            Krikbuzz Live
           </a>
           {loading ? null : user ? (
             <div className="flex items-center gap-2 text-sm">
