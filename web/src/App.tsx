@@ -18,7 +18,7 @@ function useHashRoute() {
 }
 
 function Shell() {
-  const { user, loading, logout } = useAuth();
+  const { user, logout } = useAuth();
   const { parts, params } = useHashRoute();
   const here = `/${parts.join('/')}`;
 
@@ -38,7 +38,7 @@ function Shell() {
             <span className="grid h-7 w-7 place-items-center rounded-full bg-red-600 text-white"><Icon name="ball" className="h-5 w-5" /></span>
             Krikbuzz Live
           </a>
-          {loading ? null : user ? (
+          {user ? (
             <div className="flex items-center gap-2 text-sm">
               <span className="hidden text-slate-400 sm:inline">Hi, {user.name}{user.role === 'admin' && ' (admin)'}</span>
               <Button variant="ghost" onClick={logout}>Sign out</Button>

@@ -21,6 +21,21 @@ export const tokenStore = {
   set: (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY)),
 };
 
+/** Sent when the server rejects the saved login, so the app can show "Sign in" again. */
+export const SIGNED_OUT = 'krikbuzz:signed-out';
+
+/**
+ * Who the saved login belongs to, read from the token itself, so a fan stays signed in while the server
+ * can't be reached. Display only: the server checks the token's signature on every request.
+ */
+export function savedUser(): User | null {
+  try {
+    const part = tokenStore.get()!.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part), (c) => c.charCodeAt(0))));
+    return p.exp * 1000 > Date.now() ? { id: Number(p.sub), email: p.email, name: p.name, role: p.role } : null;
+  } catch { return null; }
+}
+
 export async function api<T>(path: string, opts: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const token = tokenStore.get();
   let res: Response;
@@ -37,6 +52,11 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
+    // Only a clear "not valid" signs the fan out, never a lost connection or a server error.
+    if (res.status === 401 && token && path !== '/auth/login' && token === tokenStore.get()) {
+      tokenStore.set(null);
+      window.dispatchEvent(new Event(SIGNED_OUT));
+    }
     const retry = res.headers.get('Retry-After');
     throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status, body.code, { ...body, retryAfterSec: retry ? Number(retry) : undefined });
   }
