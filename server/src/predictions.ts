@@ -111,29 +111,15 @@ export class PredictionService {
   }
 
   async leaderboard(matchId: string, opts: { cycle?: number; limit?: number } = {}): Promise<LeaderRow[]> {
-    const params: unknown[] = [matchId];
-    let where = 'p.match_id = $1';
-    if (opts.cycle !== undefined) { params.push(opts.cycle); where += ` AND p.cycle = $${params.length}`; }
-    params.push(opts.limit ?? 50);
-    const { rows } = await this.db.query(
-      `SELECT * FROM (
-         SELECT u.id AS user_id, u.name,
-                COALESCE(SUM(p.points), 0)::int AS points,
-                COUNT(p.points)::int AS scored,
-                COUNT(*) FILTER (WHERE p.points = 10)::int AS exact,
-                COUNT(*) FILTER (WHERE p.points IS NULL)::int AS pending
-         FROM predictions p JOIN users u ON u.id = p.user_id
-         WHERE ${where}
-         GROUP BY u.id, u.name) t
-       ORDER BY points DESC, exact DESC, user_id
-       LIMIT $${params.length}`,
-      params);
-    // Standard competition ranking: equal points share a rank.
-    let rank = 0;
-    return rows.map((r: any, i: number) => {
-      if (i === 0 || r.points !== rows[i - 1].points) rank = i + 1;
-      return { rank, userId: r.user_id, name: r.name, points: r.points, scored: r.scored, exact: r.exact, pending: r.pending };
-    });
+    const params: unknown[] = [matchId, opts.cycle ?? null, opts.limit ?? 50];
+    const { rows } = await this.db.query(`${STANDINGS} ORDER BY points DESC, exact DESC, user_id LIMIT $3`, params);
+    return rows.map(leaderDto);
+  }
+
+  /** One fan's row, however far down the table they are. */
+  async standing(matchId: string, userId: number, cycle?: number): Promise<LeaderRow | null> {
+    const { rows: [r] } = await this.db.query(`${STANDINGS} WHERE user_id = $3`, [matchId, cycle ?? null, userId]);
+    return r ? leaderDto(r) : null;
   }
 
   async mine(userId: number, matchId: string) {
@@ -152,6 +138,22 @@ export class PredictionService {
     this.bus.publish(matchId, { type: 'prediction_open', open });
   }
 }
+
+// Standard competition ranking: equal points share a rank. $1 = match, $2 = loop or null for all.
+const STANDINGS = `SELECT * FROM (
+  SELECT t.*, RANK() OVER (ORDER BY t.points DESC)::int AS rank FROM (
+    SELECT u.id AS user_id, u.name,
+           COALESCE(SUM(p.points), 0)::int AS points,
+           COUNT(p.points)::int AS scored,
+           COUNT(*) FILTER (WHERE p.points = 10)::int AS exact,
+           COUNT(*) FILTER (WHERE p.points IS NULL)::int AS pending
+    FROM predictions p JOIN users u ON u.id = p.user_id
+    WHERE p.match_id = $1 AND ($2::int IS NULL OR p.cycle = $2::int)
+    GROUP BY u.id, u.name) t) ranked`;
+
+const leaderDto = (r: any): LeaderRow => ({
+  rank: r.rank, userId: r.user_id, name: r.name, points: r.points, scored: r.scored, exact: r.exact, pending: r.pending,
+});
 
 const logErr = (e: unknown) => console.error('[predictions]', e);
 
@@ -199,7 +201,7 @@ export function predictionsRouter(svc: PredictionService) {
     if (cycle !== undefined && !Number.isInteger(cycle)) return res.status(400).json({ error: 'cycle must be an integer' });
     const leaderboard = await svc.leaderboard(String(req.params.id), { cycle, limit: 50 });
     const user = optionalUser(req.headers.authorization);
-    const me = user ? leaderboard.find((r) => r.userId === user.id) ?? null : null;
+    const me = user ? await svc.standing(String(req.params.id), user.id, cycle) : null;
     res.json({ leaderboard, me });
   });
 

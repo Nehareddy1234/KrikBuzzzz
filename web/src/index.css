@@ -40,6 +40,7 @@ body {
 @keyframes moment { 0% { opacity: 0; transform: translateY(12px) } 12%, 80% { opacity: 1; transform: none } 100% { opacity: 0; transform: translateY(6px) } }
 .animate-pop { animation: pop .25s ease-out; }
 .animate-fade-in { animation: fade-in .3s ease-out; }
+.animate-points { animation: moment 4s ease-out both; }
 .animate-moment { animation: moment 2.8s ease-out both; }
 
 /* Six: a cannon shot. X and Y are separate so the ball flies in an arc. Hidden parts stay hidden without motion. */

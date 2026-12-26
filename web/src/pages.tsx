@@ -7,6 +7,10 @@ import { useMatch, type ConnStatus } from './lib/useMatch';
 import { Button, Card, ErrorBox, Skeleton, cx } from './components/ui';
 import { Icon } from './components/Icon';
 import { PredictPrompt } from './components/PredictPrompt';
+import { PointsMoment } from './components/PointsMoment';
+import { MatchResult } from './components/MatchResult';
+import { RunChart } from './components/RunChart';
+import { useMyPredictions } from './lib/usePredictions';
 import { Moment } from './components/Moment';
 import { Crest, ScoreBar, ScoreHeader, scoreView } from './components/ScoreHeader';
 import { LiveTab } from './tabs/LiveTab';
@@ -168,6 +172,7 @@ const STATUS: Record<ConnStatus, { text: string; tone: string }> = {
 export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId; onTab: (t: TabId) => void }) {
   const { user } = useAuth();
   const m = useMatch(matchId);
+  const predictions = useMyPredictions(matchId, user, m.status, m.lastOver);
   const board = useMemo(() => computeScoreboard(m.balls, m.match?.overs ?? 20), [m.balls, m.match?.overs]);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const signIn = () => go(`/login?next=${encodeURIComponent(`/match/${matchId}/${tab}`)}`);
@@ -196,6 +201,7 @@ export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId
   const view = scoreView(m.match, board, m.balls, m.matchResult);
   // Balls left before the open over starts, when it directly follows the current one.
   const ballsToLock = last && m.open && m.open.innings === last.innings && m.open.over === last.over + 1 ? 6 - last.ball_in_over : null;
+  const showResult = Boolean(m.matchResult) && m.balls.length > 0 && (tab === 'live' || tab === 'predict');
   const st = STATUS[m.status];
   const status = (
     <span className={cx('flex shrink-0 items-center gap-1.5 text-xs font-semibold', st.tone)}>
@@ -208,6 +214,7 @@ export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId
       <p role="status" className="sr-only">{st.text}</p>
       <p className="sr-only" aria-live="polite" aria-atomic="true">{view?.spoken}</p>
       <Moment ball={last} live={m.status === 'live'} />
+      <PointsMoment lastOver={m.lastOver} mine={predictions.mine} />
 
       <div className={cx('fixed inset-x-0 top-0 z-20 bg-pitch-900 shadow-lg shadow-black/30 lg:hidden', !(cardGone && tab === 'live') && 'hidden')}>
         <ScoreBar match={m.match} board={board} balls={m.balls} result={m.matchResult} status={status} />
@@ -226,11 +233,12 @@ export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId
       {m.loadError && !m.match && <div className="px-4 pt-3"><ErrorBox message={m.loadError} onRetry={m.refresh} /></div>}
 
       <div className="lg:grid lg:grid-cols-[23rem_minmax(0,1fr)] lg:items-start lg:gap-6 lg:px-4 lg:pt-3">
-        <aside ref={cardRef} aria-label="Score" className={cx('mx-4 mt-2 overflow-hidden rounded-2xl bg-pitch-800 lg:sticky lg:top-4 lg:mx-0 lg:mt-0 lg:block', tab !== 'live' && 'hidden')}>
+        <aside ref={cardRef} aria-label="Score" className={cx('mx-4 mt-2 overflow-hidden rounded-2xl bg-pitch-800 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:mx-0 lg:mt-0 lg:block', tab !== 'live' && 'hidden')}>
           <div className="flex items-center justify-between px-4 py-2.5 text-xs text-slate-300">
             <span>{m.match ? `${m.match.overs} overs a side` : 'Loading match…'}</span>{status}
           </div>
-          <ScoreHeader match={m.match} board={board} balls={m.balls} result={m.matchResult} />
+          <ScoreHeader match={m.match} board={board} balls={m.balls} result={m.matchResult} hideResult={showResult} />
+          <div className="hidden border-t border-white/10 lg:block"><RunChart match={m.match} balls={m.balls} /></div>
         </aside>
 
         <div className="min-w-0">
@@ -257,11 +265,12 @@ export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId
           </nav>
 
           <section role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="px-4 pt-4 lg:px-0">
+            {showResult && <MatchResult match={m.match} board={board} result={m.matchResult!} cycle={m.cycle} user={user} mine={predictions.mine} nextAt={m.nextAt} />}
             {tab === 'live' && <LiveTab balls={m.balls} summaries={m.summaries} cycle={m.cycle} loading={m.status !== 'live' && !m.balls.length}
-              prompt={m.status === 'live' && <PredictPrompt matchId={matchId} user={user} open={m.open} ballsToLock={ballsToLock} onOpen={() => { onTab('predict'); window.scrollTo(0, 0); }} />} />}
-            {tab === 'card' && <ScorecardTab match={m.match} board={board} />}
-            {tab === 'predict' && <PredictTab matchId={matchId} user={user} open={m.open} ballsToLock={ballsToLock} lastOver={m.lastOver} onOpenChange={m.setOpen} onSignIn={signIn} />}
-            {tab === 'board' && <LeaderboardTab rows={m.leaderboard} user={user} />}
+              prompt={m.status === 'live' && <PredictPrompt user={user} mine={predictions.mine} open={m.open} ballsToLock={ballsToLock} onOpen={() => { onTab('predict'); window.scrollTo(0, 0); }} />} />}
+            {tab === 'card' && <ScorecardTab match={m.match} board={board} balls={m.balls} />}
+            {tab === 'predict' && <PredictTab matchId={matchId} user={user} predictions={predictions} open={m.open} ballsToLock={ballsToLock} lastOver={m.lastOver} onOpenChange={m.setOpen} onSignIn={signIn} />}
+            {tab === 'board' && <LeaderboardTab matchId={matchId} rows={m.leaderboard} user={user} />}
             {tab === 'chat' && <ChatTab matchId={matchId} user={user} messages={m.chat} onSent={m.addChat} onSignIn={signIn} />}
             {tab === 'ask' && <AskTab matchId={matchId} />}
           </section>

@@ -1,31 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, ApiError, BUCKETS, type Bucket, type OpenOver, type Prediction, type User } from '../lib/api';
 import { lockText } from '../lib/text';
 import type { OverResult } from '../lib/useMatch';
+import { pickFor, type MyPredictions } from '../lib/usePredictions';
 import { Icon } from '../components/Icon';
 import { Button, Card, Empty, ErrorBox, Spinner, cx } from '../components/ui';
 
 const HINT: Record<Bucket, string> = { '0-5': 'Tight over', '6-10': 'Steady', '11+': 'Big hitting' };
 
-export function PredictTab({ matchId, user, open, ballsToLock, lastOver, onOpenChange, onSignIn }: {
-  matchId: string; user: User | null; open: OpenOver | null | undefined; ballsToLock: number | null; lastOver: OverResult | null;
+export function PredictTab({ matchId, user, predictions, open, ballsToLock, lastOver, onOpenChange, onSignIn }: {
+  matchId: string; user: User | null; predictions: MyPredictions; open: OpenOver | null | undefined; ballsToLock: number | null; lastOver: OverResult | null;
   onOpenChange: (o: OpenOver | null) => void; onSignIn: () => void;
 }) {
-  const [mine, setMine] = useState<Prediction[] | null>(null);
+  const { mine, error: loadError, load, add } = predictions;
   const [busy, setBusy] = useState<Bucket | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!user) return;
-    try {
-      setMine((await api<{ predictions: Prediction[] }>(`/matches/${matchId}/predictions/me`)).predictions);
-      setLoadError(null);
-    } catch (e) { setLoadError((e as Error).message); }
-  }, [matchId, user]);
-
-  // Reload when the open over moves on or an over is scored, so points appear.
-  useEffect(() => { void load(); }, [load, open?.over, open?.innings, lastOver?.over]);
+  // Catches picks made on another device.
+  useEffect(() => { void load(); }, [load]);
 
   if (!user)
     return (
@@ -35,14 +27,14 @@ export function PredictTab({ matchId, user, open, ballsToLock, lastOver, onOpenC
       </Card>
     );
 
-  const picked = open && mine?.find((p) => p.cycle === open.cycle && p.innings === open.innings && p.over === open.over);
+  const picked = pickFor(mine, open);
 
   const submit = async (bucket: Bucket) => {
     if (!open) return;
     setBusy(bucket); setError(null);
     try {
       const r = await api<{ prediction: Prediction }>(`/matches/${matchId}/predictions`, { body: { innings: open.innings, over: open.over, bucket } });
-      setMine((m) => [r.prediction, ...(m ?? [])]);
+      add(r.prediction);
     } catch (e) {
       const err = e as ApiError;
       if (err.code === 'PREDICTION_LOCKED') {
@@ -55,7 +47,7 @@ export function PredictTab({ matchId, user, open, ballsToLock, lastOver, onOpenC
     } finally { setBusy(null); }
   };
 
-  const myLast = lastOver && mine?.find((p) => p.cycle === lastOver.cycle && p.innings === lastOver.innings && p.over === lastOver.over);
+  const myLast = pickFor(mine, lastOver);
 
   const scored = mine?.filter((p) => p.points !== null) ?? [];
   const stats = [['Points', scored.reduce((n, p) => n + p.points!, 0)], ['Spot on', scored.filter((p) => p.points === 10).length], ['Overs played', scored.length]] as const;

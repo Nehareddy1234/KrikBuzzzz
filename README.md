@@ -116,7 +116,7 @@ Ranked by what would fail first, with the fix for each.
 | POST | `/api/matches/:id/predictions` | Bearer | `{innings, over, bucket: "0-5"\|"6-10"\|"11+"}` → 201; 409 `ALREADY_PREDICTED` / `PREDICTION_LOCKED` |
 | GET | `/api/matches/:id/predictions/open` | optional | next over to predict + your prediction for it |
 | GET | `/api/matches/:id/predictions/me` | Bearer | your predictions with points |
-| GET | `/api/matches/:id/leaderboard` | optional | `{leaderboard: [{rank,userId,name,points,scored,exact,pending}], me}`; `?cycle=n` for one loop |
+| GET | `/api/matches/:id/leaderboard` | optional | `{leaderboard: [{rank,userId,name,points,scored,exact,pending}], me}`; `?cycle=n` for one loop. `me` is your own row, even outside the top 50 |
 | POST | `/api/matches/:id/chat` | Bearer | `{text}` (1–280 chars) → 201 `{message}`; 429 `RATE_LIMITED` + `Retry-After`; 422 `MODERATION_BLOCKED` |
 | GET | `/api/matches/:id/chat?before=<id>&limit=50` | – | history, oldest first |
 | POST | `/api/matches/:id/ask` | optional | `{question}` → `{answer, source: "rules"\|"llm"\|"refusal"}`; 10/min per user or IP |
@@ -135,6 +135,7 @@ Messages are JSON with a `type` field:
 - `commentary` `{seq, text, source}`: the AI line for a ball, sent after the ball itself. Replays carry it in `ball.commentary`.
 - `innings_summary` `{cycle, innings, summary, highlights}`: when an innings ends.
 - `over_scored` `{innings, over, runs, bucket, scored}` and `leaderboard` `{leaderboard}` (top 10) after each over.
+- `match_end` also carries `nextInMs`, the time until the next match starts.
 - Send `{"type":"ping"}` to get `{"type":"pong"}`. The server also pings every 30 s and drops dead sockets.
 
 If `since` is omitted or 0, the client gets the current loop of the match. A `since` ahead of the server is clamped.
@@ -200,6 +201,7 @@ React 19 + Vite + Tailwind, mobile-first. It's a single page with hash routes: `
 - **Same scoreboard code as the server:** the client imports `server/src/cricket/scoreboard.ts` and derives the card from the balls it holds. No request per ball, and the UI can't disagree with the server.
 - **States:** skeletons while loading, an empty state on every tab, error boxes with retry, a connection pill (Connecting / Catching up / Live / Reconnecting / Offline), 422/429 messages in chat with a countdown, and a locked state in Predict.
 - **Moments** ([Moment.tsx](web/src/components/Moment.tsx)): a banner for a four, a cannon shot for a six and a sad face for a wicket. Live balls only (never during replay), hidden from screen readers (which get the score announcement), and still when reduced motion is on.
+- **Result, points and run chart:** a result screen with a countdown between matches, a banner with your points when an over you predicted ends, and a runs-by-over line chart (keyboard and table versions included).
 - **Updates:** the page is always re-checked and only hashed build files are cached for good, so a deploy can't leave a stale page asking for deleted files. If one still does, it reloads itself once.
 - **Accessibility:**
   - Skip link, visible focus rings, labelled inputs, and WAI-ARIA tabs (arrow keys, Home, End).

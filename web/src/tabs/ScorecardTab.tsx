@@ -1,12 +1,15 @@
 import type { Scoreboard } from '@shared/scoreboard';
-import type { Match } from '../lib/api';
+import type { Ball, Match } from '../lib/api';
+import { RunChart } from '../components/RunChart';
 import { Crest } from '../components/ScoreHeader';
 import { Card, Empty } from '../components/ui';
 
-export function ScorecardTab({ match, board }: { match: Match | null; board: Scoreboard }) {
+export function ScorecardTab({ match, board, balls }: { match: Match | null; board: Scoreboard; balls: Ball[] }) {
   if (!board.innings.length) return <Empty icon="card" title="No scorecard yet" hint="It appears after the first ball." />;
   return (
     <div className="space-y-4">
+      {/* On desktop the chart sits under the score instead. */}
+      <div className="rounded-2xl bg-pitch-800 sm:max-w-md lg:hidden"><RunChart match={match} balls={balls} /></div>
       {board.innings.slice().reverse().map((inn) => (
         <Card key={inn.innings} className="overflow-x-auto !p-0">
           <h2 className="outfield flex items-center gap-3 px-4 py-3 font-semibold">

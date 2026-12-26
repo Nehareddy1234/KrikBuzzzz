@@ -5,10 +5,13 @@ export interface ModerationResult {
   allowed: boolean;
   reason?: string;
   /** Which layer decided: the local blocklist, the LLM, or neither (LLM off or failed, blocklist passed). */
-  source: 'blocklist' | 'llm' | 'fallback';
+  source: 'reaction' | 'blocklist' | 'llm' | 'fallback';
 }
 
 export interface Moderator { check(text: string): Promise<ModerationResult> }
+
+/** The chat's one-tap reactions. Known to be harmless, so they don't use an AI request. Any other emoji is still checked. */
+export const REACTIONS = new Set(['🔥', '👏', '😂', '😢']);
 
 // --- Layer 1: local blocklist (instant, works with no LLM) -------------------------------------
 
@@ -90,6 +93,7 @@ export class LayeredModerator implements Moderator {
   constructor(private llm: Llm | null, private timeoutMs = 2500) {}
 
   async check(text: string): Promise<ModerationResult> {
+    if (REACTIONS.has(text)) return { allowed: true, source: 'reaction' };
     const hit = blocklistHit(text);
     if (hit) return { allowed: false, reason: 'Abusive language', source: 'blocklist' };
     if (!this.llm?.enabled) return { allowed: true, source: 'fallback' };

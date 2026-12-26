@@ -154,6 +154,20 @@ describe('matches and balls', () => {
   });
 });
 
+describe('match end', () => {
+  it('says how long until the next match, and stays under the client\'s 20 s dead-socket limit', async () => {
+    const own = new MatchBus();
+    const seen: any[] = [];
+    own.on('match', (_id, m) => { if (m.type === 'match_end') seen.push(m); });
+    const s = new Simulator(db, own, { matchId: 'short', intervalMs: 2500, overs: 1 });
+    await s.init();
+    while (!seen.length) await s.step();
+    expect(seen[0].nextInMs).toBe(12_500);
+    for (let i = 0; i < 4; i++) expect(await s.step()).toBeNull();
+    expect(await s.step()).toMatchObject({ innings: 1, over: 1 });
+  });
+});
+
 describe('web app files', () => {
   it('re-checks the page on every visit but caches hashed build files for good', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'krikbuzz-web-'));

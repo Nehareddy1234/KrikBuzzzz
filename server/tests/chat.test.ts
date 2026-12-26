@@ -4,7 +4,7 @@ import { createDb, type Db } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { MatchBus } from '../src/events.js';
 import { Simulator } from '../src/simulator.js';
-import { LayeredModerator, blocklistHit, normalize, type Moderator } from '../src/moderation.js';
+import { LayeredModerator, REACTIONS, blocklistHit, normalize, type Moderator } from '../src/moderation.js';
 import { SlidingWindowLimiter } from '../src/ratelimit.js';
 import type { Llm, LlmRequest } from '../src/llm.js';
 
@@ -48,6 +48,15 @@ describe('LayeredModerator', () => {
     const m = new LayeredModerator(llm);
     expect(await m.check('people from that state should be banned from cricket')).toMatchObject({ allowed: false, source: 'llm', reason: 'regional hate' });
     expect(await m.check('great over')).toMatchObject({ allowed: true, source: 'llm' });
+  });
+
+  it('allows the one-tap reactions without the LLM, but still checks any other emoji', async () => {
+    const llm = new FakeLlm(() => '{"allowed": false}');
+    const m = new LayeredModerator(llm);
+    for (const r of REACTIONS) expect(await m.check(r)).toMatchObject({ allowed: true, source: 'reaction' });
+    expect(llm.calls).toHaveLength(0);
+    expect((await m.check('🖕')).allowed).toBe(false);
+    expect((await m.check('🔥 you bitch')).allowed).toBe(false);
   });
 
   it('wraps the message as untrusted data', async () => {

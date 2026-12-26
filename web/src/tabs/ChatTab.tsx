@@ -4,6 +4,9 @@ import { Icon } from '../components/Icon';
 import { Button, Empty, cx } from '../components/ui';
 
 const MAX = 280;
+/** One-tap messages. The server knows these four, so they skip the AI check but not the rate limit. */
+const REACTIONS = [['🔥', 'fire'], ['👏', 'applause'], ['😂', 'laughing'], ['😢', 'sad']] as const;
+const isReaction = (t: string) => REACTIONS.some(([e]) => e === t);
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 export function ChatTab({ matchId, user, messages, onSent, onSignIn }: {
@@ -28,14 +31,13 @@ export function ChatTab({ matchId, user, messages, onSent, onSignIn }: {
     return () => clearTimeout(t);
   }, [cooldown]);
 
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!text.trim() || sending || cooldown) return;
+  const send = async (message: string) => {
+    if (!message.trim() || sending || cooldown) return;
     setSending(true); setError(null);
     try {
-      const r = await api<{ message: ChatMessage }>(`/matches/${matchId}/chat`, { body: { text } });
+      const r = await api<{ message: ChatMessage }>(`/matches/${matchId}/chat`, { body: { text: message } });
       onSent(r.message);
-      setText('');
+      if (message === text) setText(''); // a reaction leaves the draft alone
       stick.current = true;
     } catch (err) {
       const e2 = err as ApiError;
@@ -64,19 +66,25 @@ export function ChatTab({ matchId, user, messages, onSent, onSignIn }: {
           return (
             <li key={m.id} className={cx('flex flex-col', mine ? 'items-end' : 'items-start')}>
               <span className="px-1 text-xs text-slate-400">{mine ? 'You' : m.name} · {time(m.createdAt)}</span>
-              <p className={cx('max-w-[85%] rounded-2xl px-3.5 py-2 text-[15px] break-words', mine ? 'rounded-br-sm bg-amber-400 text-pitch-950' : 'rounded-bl-sm bg-pitch-700')}>{m.text}</p>
+              <p className={isReaction(m.text) ? 'px-1 text-4xl leading-tight' : cx('max-w-[85%] rounded-2xl px-3.5 py-2 text-[15px] break-words', mine ? 'rounded-br-sm bg-amber-400 text-pitch-950' : 'rounded-bl-sm bg-pitch-700')}>{m.text}</p>
             </li>
           );
         })}
       </ol>
 
       {user ? (
-        <form onSubmit={send} className="bg-pitch-800 p-3">
+        <form onSubmit={(e: FormEvent) => { e.preventDefault(); void send(text); }} className="bg-pitch-800 p-3">
           {error && (
             <p role="alert" className={cx('mb-2 rounded-lg px-3 py-2 text-sm', error.kind === 'blocked' ? 'bg-red-500/15 text-red-200' : 'bg-amber-500/15 text-amber-200')}>
               {error.msg}{cooldown > 0 && ` Try again in ${cooldown}s.`}
             </p>
           )}
+          <div role="group" aria-label="Quick reactions" className="mb-2 flex gap-2">
+            {REACTIONS.map(([emoji, name]) => (
+              <button key={emoji} type="button" aria-label={`Send ${name} reaction`} disabled={sending || cooldown > 0} onClick={() => void send(emoji)}
+                className="grid h-11 flex-1 place-items-center rounded-xl bg-pitch-700 text-xl transition hover:bg-pitch-600 active:scale-95 disabled:opacity-50 sm:max-w-16">{emoji}</button>
+            ))}
+          </div>
           <div className="flex gap-2">
             <label htmlFor="chat-input" className="sr-only">Message</label>
             <input

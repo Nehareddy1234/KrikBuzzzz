@@ -130,6 +130,16 @@ describe('predictions', () => {
     expect(published.some((m) => m.type === 'leaderboard' && m.leaderboard.length >= 3)).toBe(true);
   });
 
+  it('finds a fan\'s own place even when they are below the rows shown', async () => {
+    const all = await svc.leaderboard('demo');
+    const last = all.at(-1)!;
+    const top = await svc.leaderboard('demo', { limit: 1 });
+    expect(top).toHaveLength(1);
+    expect(top[0].userId).not.toBe(last.userId);
+    expect(await svc.standing('demo', last.userId)).toEqual(last);
+    expect(await svc.standing('demo', 999_999)).toBeNull();
+  });
+
   it('scoring is idempotent', async () => {
     const before = (await db.query('SELECT user_id, points FROM predictions ORDER BY id')).rows;
     const again = await svc.scoreOver('demo', 1, 1, 1);

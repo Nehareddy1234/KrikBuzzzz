@@ -15,6 +15,7 @@ interface State {
   lastOver: OverResult | null;
   summaries: Summary[];
   matchResult: string | null;
+  nextAt: number | null;  // when the next match starts, on this device's clock
 }
 
 type Action =
@@ -26,17 +27,17 @@ type Action =
   | { t: 'over'; result: OverResult }
   | { t: 'summary'; summaries: Summary[] }
   | { t: 'match_start'; cycle: number }
-  | { t: 'match_end'; result: string }
+  | { t: 'match_end'; result: string; nextAt?: number }
   | { t: 'reset' };
 
-const initial: State = { cycle: 0, balls: [], lastSeq: 0, chat: [], leaderboard: null, open: undefined, lastOver: null, summaries: [], matchResult: null };
+const initial: State = { cycle: 0, balls: [], lastSeq: 0, chat: [], leaderboard: null, open: undefined, lastOver: null, summaries: [], matchResult: null, nextAt: null };
 
 function reducer(s: State, a: Action): State {
   switch (a.t) {
     case 'ball': {
       const b = a.ball;
       if (b.seq <= s.lastSeq) return s; // duplicate from replay/live overlap
-      if (b.cycle > s.cycle) return { ...s, cycle: b.cycle, balls: [b], lastSeq: b.seq, matchResult: null, lastOver: null };
+      if (b.cycle > s.cycle) return { ...s, cycle: b.cycle, balls: [b], lastSeq: b.seq, matchResult: null, nextAt: null, lastOver: null };
       if (b.cycle < s.cycle) return { ...s, lastSeq: b.seq };
       return { ...s, balls: [...s.balls, b], lastSeq: b.seq };
     }
@@ -61,8 +62,8 @@ function reducer(s: State, a: Action): State {
       a.summaries.forEach((x) => map.set(key(x), x));
       return { ...s, summaries: [...map.values()].sort((x, y) => y.cycle - x.cycle || y.innings - x.innings) };
     }
-    case 'match_start': return a.cycle > s.cycle ? { ...s, cycle: a.cycle, balls: [], matchResult: null, lastOver: null } : s;
-    case 'match_end': return { ...s, matchResult: a.result };
+    case 'match_start': return a.cycle > s.cycle ? { ...s, cycle: a.cycle, balls: [], matchResult: null, nextAt: null, lastOver: null } : s;
+    case 'match_end': return { ...s, matchResult: a.result, nextAt: a.nextAt ?? s.nextAt };
     case 'reset': return initial;
   }
 }
@@ -80,7 +81,7 @@ function hydrate(id: string): State {
 }
 
 const BACKOFF_MS = [500, 1000, 2000, 4000, 8000, 10000];
-const STALL_MS = 15_000; // a ball comes at least every 3 s; silence this long means a dead socket
+const STALL_MS = 20_000; // longer than the gap between matches (12.5 s); silence this long means a dead socket
 
 /**
  * Live state of one match over a WebSocket.
@@ -181,7 +182,7 @@ export function useMatch(matchId: string) {
           case 'over_scored': dispatch({ t: 'over', result: m }); break;
           case 'innings_summary': dispatch({ t: 'summary', summaries: [m] }); break;
           case 'match_start': dispatch({ t: 'match_start', cycle: m.cycle }); break;
-          case 'match_end': dispatch({ t: 'match_end', result: m.result }); break;
+          case 'match_end': dispatch({ t: 'match_end', result: m.result, nextAt: m.nextInMs ? Date.now() + m.nextInMs : undefined }); break;
         }
       };
       ws.onclose = () => {

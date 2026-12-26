@@ -68,7 +68,7 @@ const Stat = ({ label, value }: { label: string; value: string }) => (
   <div><dt className="text-xs text-slate-400">{label}</dt><dd className="font-score text-xl font-semibold tabular-nums">{value}</dd></div>
 );
 
-export function ScoreHeader({ match, board, balls, result }: { match: Match | null; board: Scoreboard; balls: Ball[]; result: string | null }) {
+export function ScoreHeader({ match, board, balls, result, hideResult }: { match: Match | null; board: Scoreboard; balls: Ball[]; result: string | null; hideResult?: boolean }) {
   const v = scoreView(match, board, balls, result);
   if (!v) {
     return (
@@ -91,7 +91,7 @@ export function ScoreHeader({ match, board, balls, result }: { match: Match | nu
       {/* Visual only: MatchPage announces the score to screen readers in one sentence. */}
       <div aria-hidden className="outfield space-y-3 p-4">
         {teams.map((t) => <TeamRow key={t} match={match} team={t} batting={t === cur.battingTeam} inn={board.innings.find((i) => i.battingTeam === t)} />)}
-        {result ? <p className="rounded-lg bg-amber-400 px-3 py-2 text-center font-semibold text-pitch-950">{result}</p>
+        {result ? !hideResult && <p className="rounded-lg bg-amber-400 px-3 py-2 text-center font-semibold text-pitch-950">{result}</p>
           : v.need !== null && board.target && (
             <div>
               <p className="mb-1.5 font-semibold text-amber-200">{v.chase}</p>
