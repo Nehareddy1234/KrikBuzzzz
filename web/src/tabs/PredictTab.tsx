@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, BUCKETS, type Bucket, type OpenOver, type Prediction, type User } from '../lib/api';
+import { lockText } from '../lib/text';
 import type { OverResult } from '../lib/useMatch';
 import { Icon } from '../components/Icon';
 import { Button, Card, Empty, ErrorBox, Spinner, cx } from '../components/ui';
@@ -83,7 +84,7 @@ export function PredictTab({ matchId, user, open, ballsToLock, lastOver, onOpenC
             <h2 className="font-score text-2xl font-bold">How many runs in over {open.over}?</h2>
             <p className="mt-0.5 mb-4 flex items-center gap-1.5 text-sm text-slate-300">
               <Icon name="clock" className="h-4 w-4 text-amber-300" />
-              {ballsToLock === null ? `Innings ${open.innings}. Locks at the first ball of the over.` : ballsToLock <= 0 ? 'Locks at the next ball' : `Locks after ${ballsToLock} more ball${ballsToLock > 1 ? 's' : ''}`}
+              {ballsToLock === null && `Innings ${open.innings}. `}{lockText(ballsToLock)}
             </p>
             <div role="group" aria-label="Runs range" className="grid grid-cols-3 gap-2">
               {BUCKETS.map((b) => {

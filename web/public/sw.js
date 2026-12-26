@@ -1,10 +1,17 @@
 // Krikbuzz service worker: makes the app shell and the last scorecard available offline.
 // Live data comes over the WebSocket; match state itself is persisted by the app in localStorage.
-const VERSION = 'kb-v1';
+const VERSION = 'kb-v2';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const cache = await caches.open(VERSION);
+    await cache.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })));
+    // The page's own script and styles, so it opens offline even after a single visit.
+    const html = await (await cache.match('/')).text();
+    await cache.addAll(html.match(/\/assets\/[^"]+\.(?:js|css)/g) ?? []);
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (e) => {
@@ -22,8 +29,8 @@ self.addEventListener('fetch', (e) => {
   // Hashed build assets never change: cache-first.
   if (url.pathname.startsWith('/assets/')) {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-      const copy = res.clone();
-      caches.open(VERSION).then((c) => c.put(req, copy));
+      // Never keep an error reply: cache-first would serve it forever.
+      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
       return res;
     })));
     return;

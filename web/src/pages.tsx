@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { computeScoreboard } from '@shared/scoreboard';
+import { computeScoreboard, type Scoreboard } from '@shared/scoreboard';
 import { api, ApiError, type Match } from './lib/api';
 import { useAuth } from './lib/auth';
+import { chaseText } from './lib/text';
 import { useMatch, type ConnStatus } from './lib/useMatch';
 import { Button, Card, ErrorBox, Skeleton, cx } from './components/ui';
 import { Icon } from './components/Icon';
+import { PredictPrompt } from './components/PredictPrompt';
 import { Moment } from './components/Moment';
 import { Crest, ScoreBar, ScoreHeader, scoreView } from './components/ScoreHeader';
 import { LiveTab } from './tabs/LiveTab';
@@ -81,17 +83,59 @@ export function MatchesPage() {
     <main id="main" tabIndex={-1} className="mx-auto max-w-2xl space-y-4 px-4 py-6 outline-none">
       <h1 className="font-score text-3xl font-bold">Matches</h1>
       {error ? <ErrorBox message={error} onRetry={load} /> : !matches ? <Skeleton className="h-36 rounded-2xl" /> : matches.map((m) => (
-        <a key={m.id} href={`#/match/${m.id}`} className="outfield block rounded-2xl p-4 transition hover:brightness-110">
-          <span className="mb-3 flex items-center justify-between text-sm text-slate-300">
-            <span>{m.overs} overs a side</span>{m.status !== 'completed' && <LiveDot />}
-          </span>
-          {[m.teamA, m.teamB].map((t) => (
-            <span key={t} className="mt-2 flex items-center gap-3 text-lg font-semibold"><Crest match={m} team={t} />{t}</span>
-          ))}
-          <span className="mt-4 block text-sm font-semibold text-amber-300">{m.result ?? 'Follow the match'}</span>
-        </a>
+        <MatchCard key={m.id} match={m} />
       ))}
     </main>
+  );
+}
+
+const CARD_REFRESH_MS = 5000;
+
+/** One match with its live score. The list has no socket, so it re-reads the score while the page is visible. */
+function MatchCard({ match }: { match: Match }) {
+  const [live, setLive] = useState<{ match: Match; scoreboard: Scoreboard } | null>(null);
+  useEffect(() => {
+    let gone = false;
+    const load = () => {
+      if (document.hidden) return;
+      api<{ match: Match; scoreboard: Scoreboard }>(`/matches/${match.id}/scoreboard`)
+        .then((r) => { if (!gone) setLive(r); }).catch(() => {}); // keep the last score; the next try may work
+    };
+    load();
+    const timer = setInterval(load, CARD_REFRESH_MS);
+    document.addEventListener('visibilitychange', load);
+    return () => { gone = true; clearInterval(timer); document.removeEventListener('visibilitychange', load); };
+  }, [match.id]);
+
+  const m = live?.match ?? match;
+  const board = live?.scoreboard;
+  const state = m.result ?? (board && chaseText(board, m.overs)) ?? (board?.current ? `Run rate ${board.current.runRate.toFixed(2)}` : 'Starting soon');
+  return (
+    <a href={`#/match/${m.id}`} className="outfield block rounded-2xl p-4 transition hover:brightness-110">
+      <span className="mb-3 flex items-center justify-between text-sm text-slate-300">
+        <span>{m.overs} overs a side</span>{m.status !== 'completed' && <LiveDot />}
+      </span>
+      {[m.teamA, m.teamB].map((t) => {
+        const inn = board?.innings.find((i) => i.battingTeam === t);
+        const batting = board?.current?.battingTeam === t;
+        return (
+          <span key={t} className="mt-2 flex items-center gap-3">
+            <Crest match={m} team={t} />
+            <span className={cx('min-w-0 flex-1 text-lg leading-tight', batting ? 'font-semibold' : 'text-slate-300')}>{t}</span>
+            {!board ? <Skeleton className="h-7 w-20" /> : inn ? (
+              <span className="flex items-baseline gap-2 font-score tabular-nums">
+                <span className={cx('text-3xl leading-none', batting ? 'font-bold' : 'font-semibold text-slate-300')}>{inn.runs}/{inn.wickets}</span>
+                <span className="w-9 text-right text-slate-400">{inn.overs}</span>
+              </span>
+            ) : <span className="text-sm text-slate-400">Yet to bat</span>}
+          </span>
+        );
+      })}
+      <span className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-3 text-sm font-semibold">
+        <span className="text-amber-200 tabular-nums">{board ? state : ''}</span>
+        <span className="shrink-0 text-amber-300">Follow the match</span>
+      </span>
+    </a>
   );
 }
 
@@ -213,7 +257,8 @@ export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId
           </nav>
 
           <section role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="px-4 pt-4 lg:px-0">
-            {tab === 'live' && <LiveTab balls={m.balls} summaries={m.summaries} cycle={m.cycle} loading={m.status !== 'live' && !m.balls.length} />}
+            {tab === 'live' && <LiveTab balls={m.balls} summaries={m.summaries} cycle={m.cycle} loading={m.status !== 'live' && !m.balls.length}
+              prompt={m.status === 'live' && <PredictPrompt matchId={matchId} user={user} open={m.open} ballsToLock={ballsToLock} onOpen={() => { onTab('predict'); window.scrollTo(0, 0); }} />} />}
             {tab === 'card' && <ScorecardTab match={m.match} board={board} />}
             {tab === 'predict' && <PredictTab matchId={matchId} user={user} open={m.open} ballsToLock={ballsToLock} lastOver={m.lastOver} onOpenChange={m.setOpen} onSignIn={signIn} />}
             {tab === 'board' && <LeaderboardTab rows={m.leaderboard} user={user} />}

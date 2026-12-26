@@ -200,6 +200,7 @@ React 19 + Vite + Tailwind, mobile-first. It's a single page with hash routes: `
 - **Same scoreboard code as the server:** the client imports `server/src/cricket/scoreboard.ts` and derives the card from the balls it holds. No request per ball, and the UI can't disagree with the server.
 - **States:** skeletons while loading, an empty state on every tab, error boxes with retry, a connection pill (Connecting / Catching up / Live / Reconnecting / Offline), 422/429 messages in chat with a countdown, and a locked state in Predict.
 - **Moments** ([Moment.tsx](web/src/components/Moment.tsx)): a banner for a four, a cannon shot for a six and a sad face for a wicket. Live balls only (never during replay), hidden from screen readers (which get the score announcement), and still when reduced motion is on.
+- **Updates:** the page is always re-checked and only hashed build files are cached for good, so a deploy can't leave a stale page asking for deleted files. If one still does, it reloads itself once.
 - **Accessibility:**
   - Skip link, visible focus rings, labelled inputs, and WAI-ARIA tabs (arrow keys, Home, End).
   - Score changes are announced through an `aria-live` region, and chat is a `role="log"`.

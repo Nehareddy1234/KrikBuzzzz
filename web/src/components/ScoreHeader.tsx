@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { InningsCard, Scoreboard } from '@shared/scoreboard';
 import type { Ball, Match } from '../lib/api';
 import { initials, teamColor } from '../lib/teams';
+import { chaseText, shortResult } from '../lib/text';
 import { BallChip, Skeleton, cx } from './ui';
 
 export function Crest({ match, team, small }: { match: Match | null; team: string; small?: boolean }) {
@@ -19,11 +20,10 @@ export function scoreView(match: Match | null, board: Scoreboard, balls: Ball[],
   const last = balls.at(-1);
   if (!cur || !last) return null;
   const overs = match?.overs ?? 20;
-  const ballsLeft = overs * 6 - cur.legalBalls;
   const need = board.target ? Math.max(0, board.target - cur.runs) : null;
-  const chase = need === null ? null : `Need ${need} from ${ballsLeft} balls`;
+  const chase = chaseText(board, overs);
   const spoken = `${cur.battingTeam} ${cur.runs} for ${cur.wickets} after ${cur.overs} overs` +
-    (need !== null ? `, need ${need} from ${ballsLeft} balls` : '') + (result ? `. ${result}` : '');
+    (chase ? `, ${chase.toLowerCase()}` : '') + (result ? `. ${result}` : '');
   return { cur, last, overs, need, chase, spoken };
 }
 
@@ -39,7 +39,7 @@ export function ScoreBar({ match, board, balls, result, status }: { match: Match
             <span className="text-2xl font-bold">{v.cur.runs}/{v.cur.wickets}</span>
             <span className="text-base text-slate-400">{v.cur.overs}</span>
           </p>
-          <p aria-hidden className="min-w-0 flex-1 truncate text-right text-xs text-amber-200">{result ?? v.chase ?? `Run rate ${v.cur.runRate.toFixed(2)}`}</p>
+          <p aria-hidden className="min-w-0 flex-1 truncate text-right text-xs text-amber-200">{(result && shortResult(match, result)) ?? v.chase ?? `Run rate ${v.cur.runRate.toFixed(2)}`}</p>
         </>
       ) : <span className="flex-1"><Skeleton className="h-6 w-28" /></span>}
       {status}

@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { Ball, Summary } from '../lib/api';
+import { quickLine } from '../lib/text';
 import { BallChip, Empty, Skeleton, cx } from '../components/ui';
 
 const PAGE = 60;
@@ -18,7 +19,7 @@ function trimmed(b: Ball): string {
 
 const overKey = (b: Ball) => `${b.innings}.${b.over}`;
 
-export function LiveTab({ balls, summaries, cycle, loading }: { balls: Ball[]; summaries: Summary[]; cycle: number; loading: boolean }) {
+export function LiveTab({ balls, summaries, cycle, loading, prompt }: { balls: Ball[]; summaries: Summary[]; cycle: number; loading: boolean; prompt?: ReactNode }) {
   const [shown, setShown] = useState(PAGE);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all');
   const sums = summaries.filter((s) => s.cycle === cycle);
@@ -54,6 +55,7 @@ export function LiveTab({ balls, summaries, cycle, loading }: { balls: Ball[]; s
 
   return (
     <div className="space-y-4">
+      {prompt}
       {sums.map((s) => (
         <section key={`${s.cycle}-${s.innings}`} className="rounded-2xl bg-slate-100 p-4 text-pitch-950">
           <h2 className="font-score text-xl font-bold">Innings {s.innings} in short</h2>
@@ -93,9 +95,7 @@ export function LiveTab({ balls, summaries, cycle, loading }: { balls: Ball[]; s
                     <BallChip ball={b} />
                     <div className="min-w-0 flex-1">
                       <p className="text-xs text-slate-400">{b.bowler} to {b.batter}</p>
-                      {b.commentary
-                        ? <p className={cx('text-[15px] leading-snug', big && 'font-semibold')}>{trimmed(b)}</p>
-                        : <p><span className="sr-only">Commentary loading</span><Skeleton className="mt-1.5 h-3.5 w-3/4" /></p>}
+                      <p className={cx('text-[15px] leading-snug', big && 'font-semibold')}>{b.commentary ? trimmed(b) : quickLine(b)}</p>
                     </div>
                   </li>
                 );

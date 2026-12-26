@@ -8,6 +8,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#08150f" />
     <meta name="description" content="Krikbuzz Live: ball-by-ball scores, AI commentary, predictions and fan chat." />
+    <script>
+      // After an update, a saved copy of this page can ask for files that no longer exist.
+      // Reload to get the new page, at most once a minute so it can't loop.
+      addEventListener('error', function (e) {
+        var url = e.target && (e.target.href || e.target.src);
+        if (!url || url.indexOf('/assets/') < 0 || !navigator.onLine) return;
+        try {
+          if (Date.now() - Number(sessionStorage.getItem('krikbuzz.reload')) < 60000) return;
+          sessionStorage.setItem('krikbuzz.reload', Date.now());
+        } catch (_) { return; }
+        location.reload();
+      }, true);
+    </script>
     <title>Krikbuzz Live</title>
   </head>
   <body>

@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import request from 'supertest';
 import { createDb, type Db } from '../src/db.js';
 import { createApp } from '../src/app.js';
@@ -148,5 +151,25 @@ describe('matches and balls', () => {
     await fresh.init();
     const ball = await fresh.step();
     expect(ball!.seq).toBe(before.lastSeq + 1);
+  });
+});
+
+describe('web app files', () => {
+  it('re-checks the page on every visit but caches hashed build files for good', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'krikbuzz-web-'));
+    const original = config.webDist;
+    try {
+      mkdirSync(join(dir, 'assets'));
+      writeFileSync(join(dir, 'index.html'), '<!doctype html>');
+      writeFileSync(join(dir, 'assets', 'index-abc.css'), 'a{}');
+      (config as { webDist: string }).webDist = dir;
+      const web = createApp(db, new Map());
+      expect((await request(web).get('/')).headers['cache-control']).toBe('no-cache');
+      expect((await request(web).get('/assets/index-abc.css')).headers['cache-control']).toContain('immutable');
+      expect((await request(web).get('/assets/index-old.css')).status).toBe(404);
+    } finally {
+      (config as { webDist: string }).webDist = original;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
