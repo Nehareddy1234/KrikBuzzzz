@@ -99,3 +99,23 @@ export async function seedAdmin(db: Db) {
     [config.adminEmail, hash],
   );
 }
+
+/** Public test logins, listed in the README so reviewers can try the app without signing up. Fans only: they have no special rights. */
+export const DEMO_FANS = [
+  { email: 'fan1@krikbuzz.dev', name: 'Demo Fan 1' },
+  { email: 'fan2@krikbuzz.dev', name: 'Demo Fan 2' },
+  { email: 'fan3@krikbuzz.dev', name: 'Demo Fan 3' },
+];
+export const DEMO_PASSWORD = 'krikbuzz-demo';
+
+export async function seedDemoFans(db: Db) {
+  const { rows } = await db.query('SELECT email FROM users WHERE email = ANY($1)', [DEMO_FANS.map((f) => f.email)]);
+  const have = new Set(rows.map((r) => r.email));
+  for (const f of DEMO_FANS) {
+    if (have.has(f.email)) continue; // hashing is slow on purpose, so skip it on later starts
+    await db.query(
+      `INSERT INTO users (email, name, password_hash, role) VALUES ($1, $2, $3, 'fan') ON CONFLICT (email) DO NOTHING`,
+      [f.email, f.name, await bcrypt.hash(DEMO_PASSWORD, 10)],
+    );
+  }
+}

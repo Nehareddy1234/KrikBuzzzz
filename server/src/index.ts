@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 import { Redis } from 'ioredis';
 import { config } from './config.js';
 import { createDb } from './db.js';
-import { seedAdmin } from './auth.js';
+import { seedAdmin, seedDemoFans } from './auth.js';
 import { MatchBus } from './events.js';
 import { Simulator } from './simulator.js';
 import { createApp } from './app.js';
@@ -20,6 +20,7 @@ import { LeaderElection, RedisLimiter, attachRedisBus } from './redis.js';
 const instanceId = process.env.INSTANCE_ID || `${hostname()}-${process.pid}`;
 const db = await createDb();
 await seedAdmin(db);
+await seedDemoFans(db);
 const bus = new MatchBus();
 
 const demo = new Simulator(db, bus, { matchId: 'demo', intervalMs: config.ballIntervalMs, overs: config.matchOvers });

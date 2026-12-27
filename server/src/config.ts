@@ -22,7 +22,7 @@ export const config = {
     baseUrl: llmBaseUrl,
     apiKey: process.env.LLM_API_KEY || '',
     model: process.env.LLM_MODEL || 'openai/gpt-oss-20b',
-    // Ask, moderation and summaries try this model first: Groq's limits are per model.
+    // Ask and moderation try this model first: Groq's limits are per model.
     askModel: process.env.LLM_ASK_MODEL ?? (llmBaseUrl.includes('groq.com') ? 'openai/gpt-oss-120b' : ''),
     // Optional second provider. With a key, it takes over commentary and backs up Ask and moderation.
     second: {

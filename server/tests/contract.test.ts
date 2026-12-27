@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
 import { createDb, type Db } from '../src/db.js';
 import { createApp } from '../src/app.js';
-import { seedAdmin } from '../src/auth.js';
+import { DEMO_FANS, DEMO_PASSWORD, seedAdmin, seedDemoFans } from '../src/auth.js';
 import { MatchBus } from '../src/events.js';
 import { Simulator } from '../src/simulator.js';
 import { config } from '../src/config.js';
@@ -85,6 +85,17 @@ describe('matches and balls', () => {
     expect(res.body.matches.map((m: any) => m.id)).toContain('demo');
   });
 
+  it('the README test logins work, are fans, and survive a restart', async () => {
+    await seedDemoFans(db);
+    await seedDemoFans(db);
+    for (const { email } of DEMO_FANS) {
+      const res = await request(app).post('/api/auth/login').send({ email, password: DEMO_PASSWORD });
+      expect(res.status).toBe(200);
+      expect(res.body.user.role).toBe('fan');
+    }
+    const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+    for (const { email } of DEMO_FANS) expect(readme).toContain(`| \`${email}\` | \`${DEMO_PASSWORD}\` |`);
+  });
   it('simulate is admin only', async () => {
     expect((await request(app).post('/api/matches/demo/simulate').send({})).status).toBe(401);
     expect((await request(app).post('/api/matches/demo/simulate').set('Authorization', `Bearer ${fanToken}`).send({})).status).toBe(403);

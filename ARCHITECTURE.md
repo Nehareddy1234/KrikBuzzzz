@@ -142,7 +142,7 @@ With `REDIS_URL` set, Redis pub/sub carries every event to all instances, rate l
 
 1. **Login attempts aren't rate limited.** This is the first thing to add.
 2. **Saving and publishing are two steps.** If the server dies between them, a ball is stored but not sent. Reconnecting recovers it. With several instances, the browser should also notice a jump in `seq` and reconnect, or the server should use an outbox table.
-3. **The web app has no automated tests.** The server has 112.
+3. **The web app has no automated tests.** The server has 113.
 4. **Wicket push notifications** aren't built.
 
 What breaks first at 100,000 fans, and how to fix it, is in the [README](README.md#what-breaks-first-at-100000-fans).

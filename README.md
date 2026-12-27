@@ -13,6 +13,7 @@ Real-time cricket match centre: sequenced ball feed, WebSocket fan-out, predicti
 - [x] Day 6: AI commentary per ball (non-blocking), grounded "Ask the match", innings summaries with 3 highlights (G2)
 - [x] Day 7: mobile-first React frontend (live scoreboard, feed, scorecard, predict, leaderboard, chat, Ask with voice)
 - [x] Deploy config (Render blueprint), Redis scale-out across instances (G1), offline-scorecard PWA (bonus)
+- [x] Voice "Ask the match" (bonus) and spoken ball-by-ball commentary
 - [ ] Wicket push notifications (bonus)
 
 ## Run
@@ -28,7 +29,21 @@ For frontend development with hot reload, run `cd web && npm install && npm run 
 No database setup is needed: with `DATABASE_URL` empty, the server uses embedded **PGlite** (real Postgres in WASM, data in `server/.pgdata`).
 For real Postgres, run `docker compose up -d` and set `DATABASE_URL=postgres://krikbuzz:krikbuzz@localhost:5432/krikbuzz`.
 
-The admin account is seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Signup always creates a `fan`, whatever the body says.
+Settings are listed in [server/.env.example](server/.env.example). Everything works without AI keys; the app then uses rules and templates.
+
+## Test logins
+These accounts exist on the live site and on any local server.
+
+| Role | Email | Password |
+|---|---|---|
+| Fan | `fan1@krikbuzz.dev` | `krikbuzz-demo` |
+| Fan | `fan2@krikbuzz.dev` | `krikbuzz-demo` |
+| Fan | `fan3@krikbuzz.dev` | `krikbuzz-demo` |
+| Admin, local only | `admin@krikbuzz.dev` | `admin12345` |
+
+The live admin password is different and isn't published, because an admin can stop the match for everyone. It comes from `ADMIN_PASSWORD` in the Render dashboard. Signup always creates a `fan`, whatever the body says.
+
+You can only predict each over once per account, so use a second login to compare predictions.
 
 ## Architecture
 The full design, with data model, message flow and trade-offs, is in [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -212,6 +227,26 @@ React 19 + Vite + Tailwind, mobile-first. It's a single page with hash routes: `
 - **Bonus:** voice "Ask the match" through the Web Speech API (the mic shows only where the browser supports it).
 - **Voice commentary:** a button on the score card calls each live ball over a crowd ([useVoice.ts](web/src/lib/useVoice.ts)). The lines ([voiceLines.ts](web/src/lib/voiceLines.ts)) were recorded once with Kokoro, an open text-to-speech model ([record.mjs](web/scripts/voice/record.mjs)), so they sound the same on every device and use no AI quota. Clips are chosen from the ball data, not the AI line, which can arrive up to 30 s later. It never falls behind: at most one line waits, and wickets and boundaries go first.
 - **Bonus, PWA:** the app is installable ([manifest](web/public/manifest.webmanifest)). A [service worker](web/public/sw.js) caches the app shell, and match state is saved after every ball, so the scorecard opens offline. A reload reconnects with the saved `since`, so only the missed balls are replayed. If the server was reset (its clamped `since` in `hello` is below ours), the client drops its saved state.
+
+## AI usage log
+**Tool:** this project was built with Claude Code (Anthropic). Claude wrote most of the code, tests and docs. Commits it worked on carry a `Co-Authored-By: Claude` line.
+
+**What I did:** set the scope and order of work, chose features and design changes, created and configured the hosting, database and AI provider accounts, tested the live site, reported problems from the live logs, and approved each release.
+
+**Where the AI got it wrong, and the fix**
+
+| Problem | How it showed up | Fix |
+|---|---|---|
+| Chose a model that Groq had shut down | AI calls failed | Supported model, `9241bd1` |
+| One AI request per ball | Rate limit errors in the live logs | Batched requests, `6ed5d0e` |
+| Commentary swapped batter and bowler | Reading live lines | Role check, `b0fc7f5` |
+| Commentary invented a wicket on a dot ball | Reading live lines. The number check couldn't catch it | Each line must match its own ball, `7ed0b99` |
+| Ask gave the team score for "How many runs did Virat Kohli score?" | Trick questions | Rules answer only when every word is understood, `0eb380d` |
+| A server error signed fans out | Reviewing the sign-in flow | Only a rejected token signs out, `4bde80d` |
+| The feed paused 12 s between matches | Checking against the brief | Next match starts on the next ball, `1c12d4f` |
+| Summaries used the AI quota all day with nobody watching | Rate limit errors on the live site | No AI without viewers, `d59297a` |
+
+**AI inside the product:** Groq (`gpt-oss-120b`, `gpt-oss-20b`) and Gemini (`gemini-3.1-flash-lite`) for Ask, moderation, commentary and summaries. The commentary voice was recorded with Kokoro-82M, an open text-to-speech model.
 
 ## Design notes
 - **Sequencing.** Each delivery gets `seq` from `UPDATE matches SET last_seq = last_seq + 1 ... RETURNING`, in the same transaction as the insert. The row lock serializes writers, so seq values are gap-free and strictly increasing per match. `seq` never resets, even when the demo match loops (each loop is a new `cycle`).
