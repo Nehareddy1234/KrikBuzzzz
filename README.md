@@ -31,6 +31,8 @@ For real Postgres, run `docker compose up -d` and set `DATABASE_URL=postgres://k
 The admin account is seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Signup always creates a `fan`, whatever the body says.
 
 ## Architecture
+The full design, with data model, message flow and trade-offs, is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ```mermaid
 flowchart LR
   subgraph Clients
