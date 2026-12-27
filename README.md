@@ -43,7 +43,7 @@ These accounts exist on the live site and on any local server.
 
 The live admin password is different and isn't published, because an admin can stop the match for everyone. It comes from `ADMIN_PASSWORD` in the Render dashboard. Signup always creates a `fan`, whatever the body says.
 
-You can only predict each over once per account, so use a second login to compare predictions.
+You can try predicting without an account, but those points are practice only. You can only predict each over once per account, so use a second login to compare predictions.
 
 ## Architecture
 The full design, with data model, message flow and trade-offs, is in [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -219,6 +219,7 @@ React 19 + Vite + Tailwind, mobile-first. It's a single page with hash routes: `
 - **States:** skeletons while loading, an empty state on every tab, error boxes with retry, a connection pill (Connecting / Catching up / Live / Reconnecting / Offline), 422/429 messages in chat with a countdown, and a locked state in Predict.
 - **Moments** ([Moment.tsx](web/src/components/Moment.tsx)): a banner for a four, a cannon shot for a six and a sad face for a wicket. Live balls only (never during replay), hidden from screen readers (which get the score announcement), and still when reduced motion is on.
 - **Result, points and run chart:** a result screen that stays up for 15 s while the next match starts (the feed never pauses), a banner with your points when an over you predicted ends, and a runs-by-over line chart (keyboard and table versions included).
+- **Predict before signing up** ([guestPicks.ts](web/src/lib/guestPicks.ts)): visitors' picks stay in their browser and are scored with the server's rule, but never reach the leaderboard. Signing in before the over starts submits the waiting pick to the server, which applies its normal lock.
 - **Updates:** the page is always re-checked and only hashed build files are cached for good, so a deploy can't leave a stale page asking for deleted files. If one still does, it reloads itself once.
 - **Accessibility:**
   - Skip link, visible focus rings, labelled inputs, and WAI-ARIA tabs (arrow keys, Home, End).

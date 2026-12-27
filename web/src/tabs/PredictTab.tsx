@@ -3,14 +3,15 @@ import { api, ApiError, BUCKETS, type Bucket, type OpenOver, type Prediction, ty
 import { lockText } from '../lib/text';
 import type { OverResult } from '../lib/useMatch';
 import { pickFor, type MyPredictions } from '../lib/usePredictions';
+import { GuestInvite } from '../components/GuestInvite';
 import { Icon } from '../components/Icon';
-import { Button, Card, Empty, ErrorBox, Spinner, cx } from '../components/ui';
+import { Card, Empty, ErrorBox, Spinner, cx } from '../components/ui';
 
 const HINT: Record<Bucket, string> = { '0-5': 'Tight over', '6-10': 'Steady', '11+': 'Big hitting' };
 
-export function PredictTab({ matchId, user, predictions, open, ballsToLock, lastOver, onOpenChange, onSignIn }: {
+export function PredictTab({ matchId, user, predictions, open, ballsToLock, lastOver, onOpenChange, onJoin }: {
   matchId: string; user: User | null; predictions: MyPredictions; open: OpenOver | null | undefined; ballsToLock: number | null; lastOver: OverResult | null;
-  onOpenChange: (o: OpenOver | null) => void; onSignIn: () => void;
+  onOpenChange: (o: OpenOver | null) => void; onJoin: () => void;
 }) {
   const { mine, error: loadError, load, add } = predictions;
   const [busy, setBusy] = useState<Bucket | null>(null);
@@ -19,18 +20,14 @@ export function PredictTab({ matchId, user, predictions, open, ballsToLock, last
   // Catches picks made on another device.
   useEffect(() => { void load(); }, [load]);
 
-  if (!user)
-    return (
-      <Card className="text-center">
-        <Empty icon="predict" title="Predict every over" hint="Guess how many runs the next over will go for. 10 points for the right range, 3 for the one next to it." />
-        <Button onClick={onSignIn}>Sign in to play</Button>
-      </Card>
-    );
-
   const picked = pickFor(mine, open);
 
   const submit = async (bucket: Bucket) => {
     if (!open) return;
+    if (!user) {
+      add({ id: Date.now(), ...open, bucket, points: null, createdAt: new Date().toISOString() });
+      return;
+    }
     setBusy(bucket); setError(null);
     try {
       const r = await api<{ prediction: Prediction }>(`/matches/${matchId}/predictions`, { body: { innings: open.innings, over: open.over, bucket } });
@@ -68,6 +65,8 @@ export function PredictTab({ matchId, user, predictions, open, ballsToLock, last
         </Card>
       )}
 
+      {!user && !mine?.length && <p className="text-sm text-slate-300">Guess the runs in the next over: 10 points for the right range, 3 for the one next to it. No account needed to try.</p>}
+
       <Card>
         {open === undefined ? <Spinner /> : open === null ? (
           <Empty icon="clock" title="Predictions are closed" hint="The match is over. A new match starts in a few seconds." />
@@ -103,7 +102,9 @@ export function PredictTab({ matchId, user, predictions, open, ballsToLock, last
         )}
       </Card>
 
-      {scored.length > 0 && (
+      {!user && <GuestInvite mine={mine} open={open} onJoin={onJoin} />}
+
+      {user && scored.length > 0 && (
         <dl className="grid grid-cols-3 rounded-2xl bg-pitch-800 py-3 text-center">
           {stats.map(([label, value]) => (
             <div key={label} className="flex flex-col-reverse"><dt className="text-xs text-slate-400">{label}</dt><dd className="font-score text-3xl leading-tight font-bold tabular-nums">{value}</dd></div>
@@ -112,7 +113,7 @@ export function PredictTab({ matchId, user, predictions, open, ballsToLock, last
       )}
 
       <section aria-labelledby="my-preds">
-        <h2 id="my-preds" className="mb-2 text-sm font-semibold text-slate-300">Your predictions</h2>
+        <h2 id="my-preds" className="mb-2 text-sm font-semibold text-slate-300">{user ? 'Your predictions' : 'Your practice picks'}</h2>
         {loadError ? <ErrorBox message={loadError} onRetry={load} /> : mine === null ? <Spinner /> : !mine.length ? (
           <p className="text-sm text-slate-400">None yet. Pick a range above.</p>
         ) : (

@@ -6,6 +6,7 @@ import { chaseText } from './lib/text';
 import { useMatch, type ConnStatus } from './lib/useMatch';
 import { Button, Card, ErrorBox, Skeleton, cx } from './components/ui';
 import { Icon } from './components/Icon';
+import { GuestInvite } from './components/GuestInvite';
 import { PredictPrompt } from './components/PredictPrompt';
 import { PointsMoment } from './components/PointsMoment';
 import { MatchResult } from './components/MatchResult';
@@ -51,7 +52,7 @@ export function AuthPage({ mode, next }: { mode: 'login' | 'signup'; next: strin
     <main id="main" tabIndex={-1} className="mx-auto max-w-sm px-4 py-10">
       <Card>
         <h1 ref={heading} tabIndex={-1} className="mb-1 font-score text-3xl font-bold">{mode === 'login' ? 'Welcome back' : 'Join Krikbuzz'}</h1>
-        <p className="mb-5 text-sm text-slate-400">{mode === 'login' ? 'Sign in to predict overs and chat.' : 'Create a free fan account.'}</p>
+        <p className="mb-5 text-sm text-slate-400">{mode === 'login' ? 'Sign in to earn points and chat.' : 'Free account. Your picks count on the leaderboard, and you can chat.'}</p>
         <form onSubmit={submit} className="space-y-4" noValidate={false}>
           {mode === 'signup' && (
             <div><label htmlFor="name" className="text-sm font-medium">Name</label>
@@ -173,10 +174,12 @@ const STATUS: Record<ConnStatus, { text: string; tone: string }> = {
 export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId; onTab: (t: TabId) => void }) {
   const { user } = useAuth();
   const m = useMatch(matchId);
-  const predictions = useMyPredictions(matchId, user, m.status, m.lastOver);
+  const predictions = useMyPredictions(matchId, user, m);
   const board = useMemo(() => computeScoreboard(m.balls, m.match?.overs ?? 20), [m.balls, m.match?.overs]);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const signIn = () => go(`/login?next=${encodeURIComponent(`/match/${matchId}/${tab}`)}`);
+  const back = encodeURIComponent(`/match/${matchId}/${tab}`);
+  const signIn = () => go(`/login?next=${back}`);
+  const join = () => go(`/signup?next=${back}`);
 
   // Arrow keys move between tabs (WAI-ARIA tabs pattern).
   const onKey = (e: KeyboardEvent) => {
@@ -277,9 +280,9 @@ export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId
           <section role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="px-4 pt-4 lg:px-0">
             {showResult && <MatchResult match={m.match} ended={m.ended!} summaries={m.summaries} user={user} mine={predictions.mine} onClose={m.clearEnded} />}
             {tab === 'live' && <LiveTab balls={m.balls} summaries={m.summaries} cycle={m.cycle} loading={m.status !== 'live' && !m.balls.length}
-              prompt={m.status === 'live' && <PredictPrompt user={user} mine={predictions.mine} open={m.open} ballsToLock={ballsToLock} onOpen={() => { onTab('predict'); window.scrollTo(0, 0); }} />} />}
+              prompt={m.status === 'live' && <><PredictPrompt mine={predictions.mine} open={m.open} ballsToLock={ballsToLock} onOpen={() => { onTab('predict'); window.scrollTo(0, 0); }} />{!user && <GuestInvite mine={predictions.mine} open={m.open} onJoin={join} />}</>} />}
             {tab === 'card' && <ScorecardTab match={m.match} board={board} balls={m.balls} />}
-            {tab === 'predict' && <PredictTab matchId={matchId} user={user} predictions={predictions} open={m.open} ballsToLock={ballsToLock} lastOver={m.lastOver} onOpenChange={m.setOpen} onSignIn={signIn} />}
+            {tab === 'predict' && <PredictTab matchId={matchId} user={user} predictions={predictions} open={m.open} ballsToLock={ballsToLock} lastOver={m.lastOver} onOpenChange={m.setOpen} onJoin={join} />}
             {tab === 'board' && <LeaderboardTab matchId={matchId} rows={m.leaderboard} user={user} />}
             {tab === 'chat' && <ChatTab matchId={matchId} user={user} messages={m.chat} onSent={m.addChat} onSignIn={signIn} />}
             {tab === 'ask' && <AskTab matchId={matchId} />}

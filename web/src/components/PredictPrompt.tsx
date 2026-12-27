@@ -1,13 +1,13 @@
-import type { OpenOver, Prediction, User } from '../lib/api';
+import type { OpenOver, Prediction } from '../lib/api';
 import { lockText } from '../lib/text';
 import { pickFor } from '../lib/usePredictions';
 import { Icon } from './Icon';
 
 /** Invites fans on the Live tab to predict the next over. Hidden once they have picked. */
-export function PredictPrompt({ user, mine, open, ballsToLock, onOpen }: {
-  user: User | null; mine: Prediction[] | null; open: OpenOver | null | undefined; ballsToLock: number | null; onOpen: () => void;
+export function PredictPrompt({ mine, open, ballsToLock, onOpen }: {
+  mine: Prediction[] | null; open: OpenOver | null | undefined; ballsToLock: number | null; onOpen: () => void;
 }) {
-  if (!open || (user && (!mine || pickFor(mine, open)))) return null;
+  if (!open || !mine || pickFor(mine, open)) return null;
   return (
     <button onClick={onOpen} className="flex w-full items-center gap-3 rounded-2xl border border-amber-400/40 bg-pitch-800 px-4 py-3 text-left transition hover:bg-pitch-700">
       <Icon name="predict" className="h-6 w-6 shrink-0 text-amber-300" />

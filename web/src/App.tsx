@@ -56,7 +56,7 @@ function Shell() {
         </div>
       </header>
       {page}
-      <ConfirmDialog open={leaving && user !== null} title="Sign out?" text="You'll need to sign in again to predict overs and chat." confirm="Sign out"
+      <ConfirmDialog open={leaving && user !== null} title="Sign out?" text="You'll need to sign in again to earn points and chat." confirm="Sign out"
         onConfirm={() => { setLeaving(false); logout(); }} onClose={() => setLeaving(false)} />
     </>
   );
