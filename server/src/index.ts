@@ -43,7 +43,7 @@ if (config.redisUrl) {
 const { commentary: commentaryLlm, interactive: llm } = createLlms();
 const hub = new Hub(db, bus);
 const predictions = new PredictionService(db, bus);
-new CommentaryWorker(db, bus, commentaryLlm, {
+const commentary = new CommentaryWorker(db, bus, commentaryLlm, {
   minGapMs: 60_000 / config.llm.commentaryRpm,
   // Don't spend AI quota on an empty room. With Redis, fans may be on another instance, so assume someone is.
   hasAudience: () => Boolean(config.redisUrl) || hub.stats().clients > 0,
@@ -55,6 +55,7 @@ const server = createServer(createApp(db, new Map([['demo', demo]]), {
   predictions,
   chat: { bus, moderator: new LayeredModerator(llm), limiter: chatLimiter },
   ask: { service: new AskService(db, llm), limiter: askLimiter },
+  commentary: () => commentary.stats,
   instance: () => ({ id: instanceId, redis: Boolean(config.redisUrl), simulatorLeader: election ? election.leader : demo.running }),
 }));
 hub.attach(server);

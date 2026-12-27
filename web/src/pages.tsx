@@ -201,7 +201,7 @@ export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId
   const view = scoreView(m.match, board, m.balls, m.matchResult);
   // Balls left before the open over starts, when it directly follows the current one.
   const ballsToLock = last && m.open && m.open.innings === last.innings && m.open.over === last.over + 1 ? 6 - last.ball_in_over : null;
-  const showResult = Boolean(m.matchResult) && m.balls.length > 0 && (tab === 'live' || tab === 'predict');
+  const showResult = m.ended !== null && (tab === 'live' || tab === 'predict');
   const st = STATUS[m.status];
   const status = (
     <span className={cx('flex shrink-0 items-center gap-1.5 text-xs font-semibold', st.tone)}>
@@ -265,7 +265,7 @@ export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId
           </nav>
 
           <section role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="px-4 pt-4 lg:px-0">
-            {showResult && <MatchResult match={m.match} board={board} result={m.matchResult!} cycle={m.cycle} user={user} mine={predictions.mine} nextAt={m.nextAt} />}
+            {showResult && <MatchResult match={m.match} ended={m.ended!} summaries={m.summaries} user={user} mine={predictions.mine} onClose={m.clearEnded} />}
             {tab === 'live' && <LiveTab balls={m.balls} summaries={m.summaries} cycle={m.cycle} loading={m.status !== 'live' && !m.balls.length}
               prompt={m.status === 'live' && <PredictPrompt user={user} mine={predictions.mine} open={m.open} ballsToLock={ballsToLock} onOpen={() => { onTab('predict'); window.scrollTo(0, 0); }} />} />}
             {tab === 'card' && <ScorecardTab match={m.match} board={board} balls={m.balls} />}

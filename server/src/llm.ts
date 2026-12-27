@@ -95,14 +95,15 @@ export class FallbackLlm implements Llm {
 
 /**
  * Commentary is the heavy user, so it gets its own quota and can never use up Ask's and moderation's.
- * Provider limits are per model: even with one key, the two run on different models.
+ * Provider limits are per model: even with one key, the two run on different models. If the second provider
+ * fails, commentary borrows `main`, which Ask only uses as a backup, and never touches Ask's first choice.
  */
 export function createLlms(c = config.llm): { commentary: Llm; interactive: Llm } {
   const main = new OpenAiCompatibleLlm(c.baseUrl, c.apiKey, c.model);
   const ask = new OpenAiCompatibleLlm(c.baseUrl, c.askModel ? c.apiKey : '', c.askModel);
   const second = new OpenAiCompatibleLlm(c.second.baseUrl, c.second.apiKey, c.second.model);
   return {
-    commentary: second.enabled ? second : main,
+    commentary: !second.enabled ? main : ask.enabled ? new FallbackLlm([second, main]) : second,
     interactive: new FallbackLlm(second.enabled ? [ask, main, second] : [ask, main]),
   };
 }

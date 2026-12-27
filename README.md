@@ -121,7 +121,7 @@ Ranked by what would fail first, with the fix for each.
 | GET | `/api/matches/:id/chat?before=<id>&limit=50` | – | history, oldest first |
 | POST | `/api/matches/:id/ask` | optional | `{question}` → `{answer, source: "rules"\|"llm"\|"refusal"}`; 10/min per user or IP |
 | GET | `/api/matches/:id/summaries` | – | innings summaries `{summary, highlights[3]}` |
-| GET | `/api/stats` | – | connected WebSocket clients per match |
+| GET | `/api/stats` | – | connected WebSocket clients per match, and how many commentary lines came from the AI (with the last failure's reason) |
 | POST | `/api/matches/:id/simulate` | admin | `{action: start\|stop\|step\|new_cycle, intervalMs?, count?}` |
 
 ## WebSocket: `/ws?matchId=<id>&since=<seq>`
@@ -135,7 +135,6 @@ Messages are JSON with a `type` field:
 - `commentary` `{seq, text, source}`: the AI line for a ball, sent after the ball itself. Replays carry it in `ball.commentary`.
 - `innings_summary` `{cycle, innings, summary, highlights}`: when an innings ends.
 - `over_scored` `{innings, over, runs, bucket, scored}` and `leaderboard` `{leaderboard}` (top 10) after each over.
-- `match_end` also carries `nextInMs`, the time until the next match starts.
 - Send `{"type":"ping"}` to get `{"type":"pong"}`. The server also pings every 30 s and drops dead sockets.
 
 If `since` is omitted or 0, the client gets the current loop of the match. A `since` ahead of the server is clamped.
@@ -177,9 +176,9 @@ Each message goes through these checks, cheapest first: **auth → validate → 
 **Commentary** ([commentary.ts](server/src/commentary.ts)):
 - The ball is published first, with `commentary: null`. A worker then asks the LLM for one line per ball. Each line is checked against its own ball (≤180 chars, no outside numbers, no boundary, wicket or player from another ball), saved, and sent as `{type:"commentary"}`.
 - Balls are batched to fit the provider's request limit: at most `LLM_COMMENTARY_RPM` (default 4) calls a minute, up to 8 balls each. AI lines therefore arrive up to about 15 s after the ball. The rest of the limit is left for Ask and moderation.
-- Commentary has its own quota: a second provider if `LLM2_API_KEY` is set (Gemini by default), otherwise `LLM_MODEL`. Ask, moderation and summaries try `LLM_ASK_MODEL`, then `LLM_MODEL`, then the second provider.
+- Commentary has its own quota: a second provider if `LLM2_API_KEY` is set (Gemini by default), with `LLM_MODEL` as its backup. Ask, moderation and summaries try `LLM_ASK_MODEL`, then `LLM_MODEL`, then the second provider.
 - After a 429 the worker waits as long as the provider asks. While waiting, or when nobody is connected, balls get the template and use no quota.
-- On an LLM error, timeout (3 s) or ungrounded line, a template line built from the ball's fields is used instead. Every ball gets exactly one line.
+- On an LLM error, timeout (8 s) or ungrounded line, a template line built from the ball's fields is used instead. Every ball gets exactly one line.
 - The queue is bounded: if the LLM falls behind, stale balls get the template, so commentary never lags the feed.
 
 **Ask the match** ([ask.ts](server/src/ask.ts), [stats.ts](server/src/stats.ts)):
@@ -196,12 +195,12 @@ Each message goes through these checks, cheapest first: **auth → validate → 
 React 19 + Vite + Tailwind, mobile-first. It's a single page with hash routes: `#/match/demo/{live,card,predict,board,chat,ask}`.
 - **Live state** ([useMatch.ts](web/src/lib/useMatch.ts)): one WebSocket per match.
   - The first connect has no `since`; each reconnect sends the last seq seen. The reducer drops any ball with `seq <=` that, so replay overlaps are harmless.
-  - Reconnects use exponential backoff with jitter. A watchdog drops the socket after 15 s of silence, and the client reconnects at once when the browser comes back online.
+  - Reconnects use exponential backoff with jitter. A watchdog drops the socket after 20 s of silence, and the client reconnects at once when the browser comes back online.
   - After a replay, it re-fetches chat and leaderboard so it catches up on those too.
 - **Same scoreboard code as the server:** the client imports `server/src/cricket/scoreboard.ts` and derives the card from the balls it holds. No request per ball, and the UI can't disagree with the server.
 - **States:** skeletons while loading, an empty state on every tab, error boxes with retry, a connection pill (Connecting / Catching up / Live / Reconnecting / Offline), 422/429 messages in chat with a countdown, and a locked state in Predict.
 - **Moments** ([Moment.tsx](web/src/components/Moment.tsx)): a banner for a four, a cannon shot for a six and a sad face for a wicket. Live balls only (never during replay), hidden from screen readers (which get the score announcement), and still when reduced motion is on.
-- **Result, points and run chart:** a result screen with a countdown between matches, a banner with your points when an over you predicted ends, and a runs-by-over line chart (keyboard and table versions included).
+- **Result, points and run chart:** a result screen that stays up for 15 s while the next match starts (the feed never pauses), a banner with your points when an over you predicted ends, and a runs-by-over line chart (keyboard and table versions included).
 - **Updates:** the page is always re-checked and only hashed build files are cached for good, so a deploy can't leave a stale page asking for deleted files. If one still does, it reloads itself once.
 - **Accessibility:**
   - Skip link, visible focus rings, labelled inputs, and WAI-ARIA tabs (arrow keys, Home, End).

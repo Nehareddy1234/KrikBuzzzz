@@ -98,6 +98,12 @@ export function parseBatch(reply: string, batch: ApiBall[]): Map<number, string>
   return out;
 }
 
+/** Short and safe to show publicly: provider messages can contain account details. */
+export function failureReason(e: Error): string {
+  const codes = e.message.match(/HTTP \d{3}|rate limited|timeout|no content/gi);
+  return codes ? [...new Set(codes)].join(', ') : 'request failed';
+}
+
 export interface CommentaryOptions {
   maxBatch?: number;
   maxQueue?: number;
@@ -119,6 +125,8 @@ export class CommentaryWorker {
   private timer: NodeJS.Timeout | null = null;
   private nextCallAt = 0;
   private pausedUntil = 0;
+  /** Since startup, for /api/stats: how many lines came from the AI, and why the others didn't. */
+  readonly stats = { ai: 0, template: 0, rejected: 0, lastFailure: null as null | { reason: string; at: string } };
   private idleWaiters: Array<() => void> = [];
   private readonly opts: Required<CommentaryOptions>;
 
@@ -170,8 +178,10 @@ export class CommentaryWorker {
           maxTokens: 45 * batch.length, temperature: 0.8, timeoutMs: this.opts.timeoutMs,
         });
         lines = parseBatch(reply, batch);
+        this.stats.rejected += batch.length - lines.size;
       } catch (e) {
         if (e instanceof LlmRateLimitError) this.pausedUntil = Date.now() + Math.min(e.retryAfterMs, 10 * 60_000);
+        this.stats.lastFailure = { reason: failureReason(e as Error), at: new Date().toISOString() };
         console.warn('[commentary] LLM failed, using template:', (e as Error).message);
       }
     }
@@ -186,6 +196,7 @@ export class CommentaryWorker {
       const { rows } = await this.db.query(
         'UPDATE balls SET commentary = $3 WHERE match_id = $1 AND seq = $2 AND commentary IS NULL RETURNING seq',
         [b.matchId, b.seq, text]);
+      if (rows.length) this.stats[source === 'llm' ? 'ai' : 'template']++;
       if (rows.length) this.bus.publish(b.matchId, { type: 'commentary', seq: b.seq, text, source });
     } catch (e) {
       console.error('[commentary] save failed', e);

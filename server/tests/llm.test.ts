@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FallbackLlm, LlmRateLimitError, OpenAiCompatibleLlm, createLlms, type Llm } from '../src/llm.js';
+import { failureReason } from '../src/commentary.js';
 
 const reply = (content: string) => vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ choices: [{ message: { content } }] })));
 const sent = (f: ReturnType<typeof reply>) => JSON.parse(f.mock.calls[0][1].body as string);
@@ -58,5 +59,18 @@ describe('several providers', () => {
     };
     expect(await used(base)).toEqual(['small', 'big']);
     expect(await used({ ...base, second: { ...base.second, apiKey: 'k2' } })).toEqual(['gemini-x', 'big']);
+  });
+  it('commentary falls back to the small model when the second provider fails', async () => {
+    const f = vi.fn(async (url: any, _init?: any) => String(url).includes('gem')
+      ? new Response('bad key AIza-secret', { status: 400 })
+      : new Response(JSON.stringify({ choices: [{ message: { content: 'line' } }] })));
+    vi.stubGlobal('fetch', f);
+    const { commentary } = createLlms({ baseUrl: 'http://groq.test', apiKey: 'k1', model: 'small', askModel: 'big', commentaryRpm: 4, second: { baseUrl: 'http://gem.test', apiKey: 'k2', model: 'gemini-x' } });
+    expect(await commentary.complete(req)).toBe('line');
+    expect(f.mock.calls.map((c) => JSON.parse(c[1].body).model)).toEqual(['gemini-x', 'small']);
+  });
+  it('reports why commentary failed without leaking the provider message', () => {
+    expect(failureReason(new Error('LLM HTTP 400: bad key AIza-secret'))).toBe('HTTP 400');
+    expect(failureReason(new Error('secret account detail'))).toBe('request failed');
   });
 });

@@ -155,16 +155,15 @@ describe('matches and balls', () => {
 });
 
 describe('match end', () => {
-  it('says how long until the next match, and stays under the client\'s 20 s dead-socket limit', async () => {
+  it('starts the next match on the very next tick, so the feed never pauses', async () => {
     const own = new MatchBus();
-    const seen: any[] = [];
-    own.on('match', (_id, m) => { if (m.type === 'match_end') seen.push(m); });
+    let ended = false;
+    own.on('match', (_id, m) => { if (m.type === 'match_end') ended = true; });
     const s = new Simulator(db, own, { matchId: 'short', intervalMs: 2500, overs: 1 });
     await s.init();
-    while (!seen.length) await s.step();
-    expect(seen[0].nextInMs).toBe(12_500);
-    for (let i = 0; i < 4; i++) expect(await s.step()).toBeNull();
-    expect(await s.step()).toMatchObject({ innings: 1, over: 1 });
+    let last: any;
+    while (!ended) last = await s.step();
+    expect(await s.step()).toMatchObject({ seq: last.seq + 1, cycle: last.cycle + 1, innings: 1, over: 1 });
   });
 });
 

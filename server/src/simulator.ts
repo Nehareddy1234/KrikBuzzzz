@@ -10,12 +10,9 @@ export interface SimulatorOptions {
   overs: number;
   teams?: [Team, Team];
   rng?: Rng;
-  /** Ticks to wait after a match ends before the next loop starts. Default: about RESULT_MS. */
+  /** Ticks to wait after a match ends before the next loop starts. Default 0: the feed must never pause for more than one tick. */
   breakTicks?: number;
 }
-
-/** How long the result stays up before the next match. Below the client's 20 s dead-socket limit. */
-const RESULT_MS = 12_500;
 
 /**
  * Drives the always-live demo match: one delivery per tick, persisted with the next
@@ -106,8 +103,8 @@ export class Simulator {
         this.bus.publish(this.matchId, { type: 'over_end', innings: d.innings, over: d.over, seq: ball.seq, cycle: this.cycle });
       if (result.matchEnded) {
         await this.db.query(`UPDATE matches SET status = 'completed', result = $2 WHERE id = $1`, [this.matchId, this.engine.result]);
-        this.breakLeft = this.opts.breakTicks ?? Math.max(1, Math.floor(RESULT_MS / this.intervalMs) - 1);
-        this.bus.publish(this.matchId, { type: 'match_end', result: this.engine.result, cycle: this.cycle, nextInMs: (this.breakLeft + 1) * this.intervalMs });
+        this.breakLeft = this.opts.breakTicks ?? 0;
+        this.bus.publish(this.matchId, { type: 'match_end', result: this.engine.result, cycle: this.cycle });
       } else if (result.inningsEnded) {
         await this.db.query(`UPDATE matches SET status = 'innings_break' WHERE id = $1`, [this.matchId]);
         this.bus.publish(this.matchId, { type: 'innings_end', innings: d.innings, runs: d.total_runs, wickets: d.total_wickets, target: this.engine.target, cycle: this.cycle });

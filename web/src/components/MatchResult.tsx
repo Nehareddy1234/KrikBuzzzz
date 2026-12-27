@@ -1,22 +1,21 @@
-import { useEffect, useState } from 'react';
-import type { Scoreboard } from '@shared/scoreboard';
-import type { Match, Prediction, User } from '../lib/api';
+import { useEffect, useMemo } from 'react';
+import { computeScoreboard } from '@shared/scoreboard';
+import type { Ball, Match, Prediction, Summary, User } from '../lib/api';
 import { Crest } from './ScoreHeader';
 
-function Countdown({ until }: { until: number | null }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(t);
-  }, []);
-  const s = until === null ? null : Math.ceil((until - now) / 1000);
-  return <p className="text-sm font-medium tabular-nums">{s === null ? 'The next match starts soon.' : s > 0 ? `Next match in ${s}s` : 'Next match starting…'}</p>;
-}
+const SHOW_MS = 15_000;
 
-/** The end of a match: who won, who starred, and how the fan's predictions did. */
-export function MatchResult({ match, board, result, cycle, user, mine, nextAt }: {
-  match: Match | null; board: Scoreboard; result: string; cycle: number; user: User | null; mine: Prediction[] | null; nextAt: number | null;
+/** The end of a match: who won, who starred, and how the fan's predictions did. The next match plays on underneath. */
+export function MatchResult({ match, ended, summaries, user, mine, onClose }: {
+  match: Match | null; ended: { cycle: number; balls: Ball[]; result: string }; summaries: Summary[]; user: User | null; mine: Prediction[] | null; onClose: () => void;
 }) {
+  const { cycle, balls, result } = ended;
+  const board = useMemo(() => computeScoreboard(balls, match?.overs ?? 20), [balls, match?.overs]);
+  const summary = summaries.find((s) => s.cycle === cycle && s.innings === 2);
+  useEffect(() => {
+    const t = setTimeout(onClose, SHOW_MS);
+    return () => clearTimeout(t);
+  }, [cycle, onClose]);
   const winner = match && [match.teamA, match.teamB].find((t) => result.startsWith(t));
   const bat = board.innings.flatMap((i) => i.batters).sort((a, b) => b.runs - a.runs || a.balls - b.balls)[0];
   const bowl = board.innings.flatMap((i) => i.bowlers).sort((a, b) => b.wickets - a.wickets || a.runs - b.runs)[0];
@@ -41,7 +40,11 @@ export function MatchResult({ match, board, result, cycle, user, mine, nextAt }:
           </div>
         ))}
       </dl>
-      <div className="px-4 py-2.5 text-center"><Countdown until={nextAt} /></div>
+      {summary && <p className="border-t border-white/10 bg-pitch-800 px-4 py-3 text-sm text-slate-200">{summary.summary}</p>}
+      <div className="flex items-center justify-between gap-3 py-1 pr-1 pl-4 text-sm font-medium">
+        <span>The next match has started.</span>
+        <button onClick={onClose} className="min-h-11 rounded-xl px-4 font-semibold hover:bg-pitch-950/10">Close</button>
+      </div>
     </section>
   );
 }
