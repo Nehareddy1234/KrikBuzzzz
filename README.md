@@ -208,6 +208,7 @@ React 19 + Vite + Tailwind, mobile-first. It's a single page with hash routes: `
   - Tables have captions and `scope` headers.
   - `prefers-reduced-motion` turns animations off.
 - **Bonus:** voice "Ask the match" through the Web Speech API (the mic shows only where the browser supports it).
+- **Voice commentary:** a button on the score card reads each live ball aloud with the browser's own speech ([useVoice.ts](web/src/lib/useVoice.ts)). It speaks a line made from the ball data, not the AI line, which can arrive up to 30 s later. It never falls behind: at most one line waits, and wickets and boundaries go first.
 - **Bonus, PWA:** the app is installable ([manifest](web/public/manifest.webmanifest)). A [service worker](web/public/sw.js) caches the app shell, and match state is saved after every ball, so the scorecard opens offline. A reload reconnects with the saved `since`, so only the missed balls are replayed. If the server was reset (its clamped `since` in `hello` is below ours), the client drops its saved state.
 
 ## Design notes

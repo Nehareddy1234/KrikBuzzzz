@@ -11,6 +11,7 @@ import { PointsMoment } from './components/PointsMoment';
 import { MatchResult } from './components/MatchResult';
 import { RunChart } from './components/RunChart';
 import { useMyPredictions } from './lib/usePredictions';
+import { canSpeak, useVoice } from './lib/useVoice';
 import { Moment } from './components/Moment';
 import { Crest, ScoreBar, ScoreHeader, scoreView } from './components/ScoreHeader';
 import { LiveTab } from './tabs/LiveTab';
@@ -198,6 +199,8 @@ export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId
   }, []);
 
   const last = m.balls.at(-1);
+  // Quiet on the Ask tab, where the microphone would hear it.
+  const voice = useVoice({ ball: last, live: m.status === 'live', result: m.ended?.result ?? null, muted: tab === 'ask' });
   const view = scoreView(m.match, board, m.balls, m.matchResult);
   // Balls left before the open over starts, when it directly follows the current one.
   const ballsToLock = last && m.open && m.open.innings === last.innings && m.open.over === last.over + 1 ? 6 - last.ball_in_over : null;
@@ -234,8 +237,15 @@ export function MatchPage({ matchId, tab, onTab }: { matchId: string; tab: TabId
 
       <div className="lg:grid lg:grid-cols-[23rem_minmax(0,1fr)] lg:items-start lg:gap-6 lg:px-4 lg:pt-3">
         <aside ref={cardRef} aria-label="Score" className={cx('mx-4 mt-2 overflow-hidden rounded-2xl bg-pitch-800 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:mx-0 lg:mt-0 lg:block', tab !== 'live' && 'hidden')}>
-          <div className="flex items-center justify-between px-4 py-2.5 text-xs text-slate-300">
-            <span>{m.match ? `${m.match.overs} overs a side` : 'Loading match…'}</span>{status}
+          <div className="flex min-h-11 items-center gap-3 px-4 text-xs text-slate-300">
+            <span className="mr-auto">{m.match ? `${m.match.overs} overs a side` : 'Loading match…'}</span>
+            {canSpeak && (
+              <button onClick={voice.toggle} aria-pressed={voice.on} aria-label="Voice commentary"
+                className={cx('flex min-h-11 items-center gap-1.5 px-2 font-semibold transition', voice.on ? 'text-amber-300' : 'text-slate-300 hover:text-slate-100')}>
+                <Icon name={voice.on ? 'sound' : 'mute'} />{voice.on ? 'Voice on' : 'Voice off'}
+              </button>
+            )}
+            {status}
           </div>
           <ScoreHeader match={m.match} board={board} balls={m.balls} result={m.matchResult} hideResult={showResult} />
           <div className="hidden border-t border-white/10 lg:block"><RunChart match={m.match} balls={m.balls} /></div>
