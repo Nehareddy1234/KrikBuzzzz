@@ -26,6 +26,7 @@ export class LlmRateLimitError extends Error {
 
 export class OpenAiCompatibleLlm implements Llm {
   private pausedUntil = 0;
+  private limitedInARow = 0;
 
   constructor(
     private baseUrl = config.llm.baseUrl,
@@ -59,12 +60,14 @@ export class OpenAiCompatibleLlm implements Llm {
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.status === 429) {
+      // Not every provider says how long to wait (Gemini doesn't): then wait twice as long each time.
       const secs = Number(res.headers.get('retry-after'));
-      const retryAfterMs = Math.min(secs > 0 ? secs * 1000 : 30_000, 15 * 60_000);
+      const retryAfterMs = Math.min(secs > 0 ? secs * 1000 : 30_000 * 2 ** this.limitedInARow++, 15 * 60_000);
       this.pausedUntil = Date.now() + retryAfterMs;
       throw new LlmRateLimitError(`LLM HTTP 429: ${(await res.text()).slice(0, 400)}`, retryAfterMs);
     }
     if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    this.limitedInARow = 0;
     const body: any = await res.json();
     const text = body?.choices?.[0]?.message?.content;
     if (typeof text !== 'string' || !text.trim()) throw new Error('LLM returned no content');

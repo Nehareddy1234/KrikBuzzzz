@@ -60,6 +60,17 @@ describe('several providers', () => {
     expect(await used(base)).toEqual(['small', 'big']);
     expect(await used({ ...base, second: { ...base.second, apiKey: 'k2' } })).toEqual(['gemini-x', 'big']);
   });
+  it('waits longer after each 429 when the provider gives no wait time', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('quota', { status: 429 })));
+    const now = vi.spyOn(Date, 'now');
+    try {
+      const llm = new OpenAiCompatibleLlm('http://llm.test/v1', 'k', 'm');
+      for (const [at, wait] of [[0, 30_000], [40_000, 60_000], [200_000, 120_000]]) {
+        now.mockReturnValue(at);
+        await expect(llm.complete(req)).rejects.toMatchObject({ retryAfterMs: wait });
+      }
+    } finally { now.mockRestore(); }
+  });
   it('commentary falls back to the small model when the second provider fails', async () => {
     const f = vi.fn(async (url: any, _init?: any) => String(url).includes('gem')
       ? new Response('bad key AIza-secret', { status: 400 })

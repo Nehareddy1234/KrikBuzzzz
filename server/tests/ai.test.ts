@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import request from 'supertest';
 import { createDb, type Db } from '../src/db.js';
 import { createApp } from '../src/app.js';
@@ -126,7 +126,7 @@ describe('AI on a live match', () => {
   const llm = new FakeLlm(async (req) => {
     if (llmMode === 'fail') throw new Error('503');
     if (llmMode === 'slow') await new Promise((r) => setTimeout(r, 300));
-    return JSON.parse(req.user).map((b: any) => `${b.id}|${llmMode === 'invent' ? `${b.batter} brings up 100 in style!` : `${b.bowler} to ${b.batter}, score now ${b.score_after}.`}`).join('\n');
+    return JSON.parse(req.user).map((b: any) => `${b.id}|${llmMode === 'invent' ? `${b.batter} brings up 100 in style!` : `${b.bowler} to ${b.batter}, ${b.wicket ? "OUT! " : ""}score now ${b.score_after}.`}`).join('\n');
   });
   let worker: CommentaryWorker;
 
@@ -249,5 +249,14 @@ describe('AI on a live match', () => {
     const app = createApp(db, new Map([['demo', sim]]));
     expect((await request(app).get('/api/matches/demo/summaries')).body.summaries[0]).toMatchObject({ innings: 1, cycle: 1 });
     await worker.idle();
+  });
+
+  it('innings summaries spend no quota when nobody is watching', async () => {
+    const llm = new FakeLlm(() => 'A fine innings.');
+    const complete = vi.spyOn(llm, 'complete');
+    await db.query("DELETE FROM innings_summaries WHERE match_id = 'demo'");
+    const out = await new InningsSummaryService(db, new MatchBus(), llm, () => false).summarize('demo', 1, 1);
+    expect(out).toMatchObject({ source: 'template' });
+    expect(complete).not.toHaveBeenCalled();
   });
 });

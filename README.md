@@ -175,8 +175,8 @@ Each message goes through these checks, cheapest first: **auth → validate → 
 
 **Commentary** ([commentary.ts](server/src/commentary.ts)):
 - The ball is published first, with `commentary: null`. A worker then asks the LLM for one line per ball. Each line is checked against its own ball (≤180 chars, no outside numbers, no boundary, wicket or player from another ball), saved, and sent as `{type:"commentary"}`.
-- Balls are batched to fit the provider's request limit: at most `LLM_COMMENTARY_RPM` (default 4) calls a minute, up to 8 balls each. AI lines therefore arrive up to about 15 s after the ball. The rest of the limit is left for Ask and moderation.
-- Commentary has its own quota: a second provider if `LLM2_API_KEY` is set (Gemini by default), with `LLM_MODEL` as its backup. Ask, moderation and summaries try `LLM_ASK_MODEL`, then `LLM_MODEL`, then the second provider.
+- Balls are batched to fit the provider's request limit: at most `LLM_COMMENTARY_RPM` (default 2) calls a minute, up to 15 balls each. AI lines therefore arrive up to about 30 s after the ball. The rest of the limit is left for Ask and moderation.
+- Commentary has its own quota: a second provider if `LLM2_API_KEY` is set (Gemini by default), with `LLM_MODEL` as its backup. Innings summaries share it, and also use the template when nobody is connected. Ask and moderation try `LLM_ASK_MODEL`, then `LLM_MODEL`, then the second provider.
 - After a 429 the worker waits as long as the provider asks. While waiting, or when nobody is connected, balls get the template and use no quota.
 - On an LLM error, timeout (8 s) or ungrounded line, a template line built from the ball's fields is used instead. Every ball gets exactly one line.
 - The queue is bounded: if the LLM falls behind, stale balls get the template, so commentary never lags the feed.

@@ -131,7 +131,7 @@ export class CommentaryWorker {
   private readonly opts: Required<CommentaryOptions>;
 
   constructor(private db: Db, private bus: MatchBus, private llm: Llm | null, opts: CommentaryOptions = {}) {
-    this.opts = { maxBatch: 8, maxQueue: 20, timeoutMs: 8000, minGapMs: 0, hasAudience: () => true, ...opts };
+    this.opts = { maxBatch: 15, maxQueue: 20, timeoutMs: 8000, minGapMs: 0, hasAudience: () => true, ...opts };
     bus.on('match', (_id: string, msg: MatchMessage) => {
       if (msg.type === 'ball') this.enqueue(msg as unknown as ApiBall);
     });

@@ -33,7 +33,8 @@ Every number and name you use must appear in the facts. No outside knowledge, no
  * Highlights are deterministic; the prose summary comes from the LLM if it passes the number check.
  */
 export class InningsSummaryService {
-  constructor(private db: Db, private bus: MatchBus, private llm: Llm | null) {
+  /** `hasAudience`: the demo match never stops, so with nobody watching a summary uses the template and no quota. */
+  constructor(private db: Db, private bus: MatchBus, private llm: Llm | null, private hasAudience: () => boolean = () => true) {
     bus.on('match', (matchId: string, msg: MatchMessage & Record<string, any>) => {
       if (msg.type === 'innings_end') void this.summarize(matchId, msg.cycle, msg.innings).catch(logErr);
       if (msg.type === 'match_end') void this.summarize(matchId, msg.cycle, 2).catch(logErr);
@@ -50,7 +51,7 @@ export class InningsSummaryService {
     const highlights = highlightsFor(inn);
     let summary = templateSummary(inn, result);
     let source: 'llm' | 'template' = 'template';
-    if (this.llm?.enabled) {
+    if (this.llm?.enabled && this.hasAudience()) {
       try {
         const given = { innings: inn, result };
         const text = (await this.llm.complete({ system: SYSTEM, user: JSON.stringify(given), maxTokens: 150, timeoutMs: 6000, temperature: 0.5 })).trim();
