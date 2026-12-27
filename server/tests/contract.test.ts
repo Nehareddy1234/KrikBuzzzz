@@ -96,6 +96,21 @@ describe('matches and balls', () => {
     const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
     for (const { email } of DEMO_FANS) expect(readme).toContain(`| \`${email}\` | \`${DEMO_PASSWORD}\` |`);
   });
+  it('a fan can edit their own profile, but not their email or role', async () => {
+    const { token, user } = (await request(app).post('/api/auth/signup').send({ email: 'profile@x.com', password: 'password123', name: 'Old Name' })).body;
+    const patch = (body: object, t = token) => request(app).patch('/api/auth/me').set('Authorization', `Bearer ${t}`).send(body);
+    const details = { name: 'New Name', city: 'Pune', favouriteTeam: 'Chennai Chargers', about: 'Test fan' };
+    const res = await patch({ ...details, email: 'other@x.com', role: 'admin', id: 1 });
+    expect(res.status).toBe(200);
+    expect(res.body.user).toMatchObject({ ...details, id: user.id, email: 'profile@x.com', role: 'fan' });
+    expect(JSON.stringify(res.body)).not.toContain('hash');
+    expect((await patch({ city: '' }, res.body.token)).body.user).toMatchObject({ ...details, city: '' }); // only what was sent changes
+    expect((await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`)).body.user.name).toBe('New Name');
+
+    expect((await request(app).patch('/api/auth/me').send(details)).status).toBe(401);
+    for (const bad of [{ name: '  ' }, { name: 'x'.repeat(61) }, { favouriteTeam: 'Nobody' }, { about: 'x'.repeat(201) }]) expect((await patch(bad)).status).toBe(400);
+    expect((await patch({ name: 'b1tch' })).status).toBe(422);
+  });
   it('simulate is admin only', async () => {
     expect((await request(app).post('/api/matches/demo/simulate').send({})).status).toBe(401);
     expect((await request(app).post('/api/matches/demo/simulate').set('Authorization', `Bearer ${fanToken}`).send({})).status).toBe(403);

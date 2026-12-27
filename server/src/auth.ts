@@ -4,6 +4,8 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { config } from './config.js';
 import type { Db } from './db.js';
+import { blocklistHit } from './moderation.js';
+import { DEMO_TEAMS } from './cricket/teams.js';
 
 export type Role = 'fan' | 'admin';
 export interface AuthUser { id: number; email: string; name: string; role: Role }
@@ -14,6 +16,11 @@ declare global {
 }
 
 const publicUser = (r: any): AuthUser => ({ id: r.id, email: r.email, name: r.name, role: r.role });
+
+/** What a fan sees about themselves. Never sent to anyone else. */
+const profile = (r: any) => ({
+  ...publicUser(r), city: r.city, favouriteTeam: r.favourite_team, about: r.about, createdAt: new Date(r.created_at).toISOString(),
+});
 
 export const signToken = (u: AuthUser) =>
   jwt.sign({ sub: String(u.id), email: u.email, name: u.name, role: u.role }, config.jwtSecret, {
@@ -51,6 +58,13 @@ const signupSchema = z.object({
 });
 const loginSchema = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1) });
 
+const profileSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name').max(60, 'Name: max 60 characters'),
+  city: z.string().trim().max(60, 'City: max 60 characters'),
+  favouriteTeam: z.enum(['', ...DEMO_TEAMS.map((t) => t.name)], 'Pick a team from the list'),
+  about: z.string().trim().max(200, 'About you: max 200 characters'),
+}).partial();
+
 export function authRouter(db: Db) {
   const r = Router();
 
@@ -82,7 +96,26 @@ export function authRouter(db: Db) {
     res.json({ token: signToken(user), user });
   });
 
-  r.get('/me', requireAuth, (req, res) => res.json({ user: req.user }));
+  r.get('/me', requireAuth, async (req, res) => {
+    const { rows: [row] } = await db.query('SELECT * FROM users WHERE id = $1', [req.user!.id]);
+    if (!row) return res.status(401).json({ error: 'This account no longer exists' });
+    res.json({ user: profile(row) });
+  });
+
+  /** Edits the signed-in fan's own details. Email and role can't be changed here. The name is in the token, so a new one is sent. */
+  r.patch('/me', requireAuth, async (req, res) => {
+    const parsed = profileSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+    const p = parsed.data;
+    // Everyone sees the name, so it gets chat's word filter.
+    if (p.name && blocklistHit(p.name)) return res.status(422).json({ error: 'Please choose a different name', code: 'MODERATION_BLOCKED' });
+    const { rows: [row] } = await db.query(
+      `UPDATE users SET name = COALESCE($2, name), city = COALESCE($3, city), favourite_team = COALESCE($4, favourite_team), about = COALESCE($5, about)
+       WHERE id = $1 RETURNING *`,
+      [req.user!.id, p.name ?? null, p.city ?? null, p.favouriteTeam ?? null, p.about ?? null]);
+    if (!row) return res.status(401).json({ error: 'This account no longer exists' });
+    res.json({ token: signToken(publicUser(row)), user: profile(row) });
+  });
 
   return r;
 }

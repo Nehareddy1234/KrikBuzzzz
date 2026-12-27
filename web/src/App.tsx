@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './lib/auth';
 import { AuthPage, MatchPage, MatchesPage, go, isTab } from './pages';
+import { ProfilePage } from './ProfilePage';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import { Button } from './components/ui';
 import { Icon } from './components/Icon';
 
-/** Tiny hash router: #/  #/match/:id/:tab  #/login?next=  #/signup?next= */
+/** Tiny hash router: #/  #/match/:id/:tab  #/login?next=  #/signup?next=  #/profile */
 function useHashRoute() {
   const read = () => location.hash.replace(/^#/, '') || '/match/demo';
   const [route, setRoute] = useState(read);
@@ -20,6 +22,7 @@ function useHashRoute() {
 function Shell() {
   const { user, logout } = useAuth();
   const { parts, params } = useHashRoute();
+  const [leaving, setLeaving] = useState(false);
   const here = `/${parts.join('/')}`;
 
   let page;
@@ -27,7 +30,8 @@ function Shell() {
   else if (parts[0] === 'match' && parts[1]) {
     const tab = isTab(parts[2]) ? parts[2] : 'live';
     page = <MatchPage key={parts[1]} matchId={parts[1]} tab={tab} onTab={(t) => go(`/match/${parts[1]}/${t}`)} />;
-  } else page = <MatchesPage />;
+  } else if (parts[0] === 'profile') page = <ProfilePage key={user?.id} onSignOut={() => setLeaving(true)} />;
+  else page = <MatchesPage />;
 
   return (
     <>
@@ -39,9 +43,12 @@ function Shell() {
             Krikbuzz Live
           </a>
           {user ? (
-            <div className="flex items-center gap-2 text-sm">
-              <span className="hidden text-slate-400 sm:inline">Hi, {user.name}{user.role === 'admin' && ' (admin)'}</span>
-              <Button variant="ghost" onClick={logout}>Sign out</Button>
+            <div className="flex items-center text-sm">
+              <a href="#/profile" aria-label={`Your profile, ${user.name}`} className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-2 font-semibold text-slate-300 transition hover:bg-pitch-700 hover:text-white">
+                <span aria-hidden className="grid h-8 w-8 place-items-center rounded-full bg-amber-400 font-score text-lg font-bold text-pitch-950">{user.name[0]?.toUpperCase()}</span>
+                <span className="hidden max-w-40 truncate sm:inline">{user.name}{user.role === 'admin' && ' (admin)'}</span>
+              </a>
+              <Button variant="ghost" onClick={() => setLeaving(true)}>Sign out</Button>
             </div>
           ) : (
             <Button variant="ghost" onClick={() => go(`/login?next=${encodeURIComponent(here)}`)}>Sign in</Button>
@@ -49,6 +56,8 @@ function Shell() {
         </div>
       </header>
       {page}
+      <ConfirmDialog open={leaving && user !== null} title="Sign out?" text="You'll need to sign in again to predict overs and chat." confirm="Sign out"
+        onConfirm={() => { setLeaving(false); logout(); }} onClose={() => setLeaving(false)} />
     </>
   );
 }

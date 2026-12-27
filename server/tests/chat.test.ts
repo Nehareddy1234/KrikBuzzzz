@@ -162,4 +162,9 @@ describe('chat API', () => {
     const page = (await request(app).get(`/api/matches/demo/chat?before=${all[2].id}&limit=1`)).body.messages;
     expect(page.map((m: any) => m.text)).toEqual(['msg 0']);
   });
+
+  it('uses a new profile name at once, even from a device with an older token', async () => {
+    await request(app).patch('/api/auth/me').set('Authorization', `Bearer ${tokens[2]}`).send({ name: 'Renamed' });
+    expect((await say(2, 'hello again')).body.message.name).toBe('Renamed');
+  });
 });

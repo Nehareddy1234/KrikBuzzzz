@@ -2,6 +2,8 @@ import type { StoredBall } from '@shared/scoreboard';
 
 export type Ball = StoredBall & { type: 'ball'; matchId: string; cycle: number; createdAt: string };
 export interface User { id: number; email: string; name: string; role: 'fan' | 'admin' }
+/** The signed-in fan's own details. */
+export interface Profile extends User { city: string; favouriteTeam: string; about: string; createdAt: string }
 export interface Match { id: string; title: string; teamA: string; teamB: string; overs: number; status: string; cycle: number; lastSeq: number; result: string | null }
 export interface ChatMessage { id: number; matchId: string; userId: number; name: string; text: string; createdAt: string }
 export interface LeaderRow { rank: number; userId: number; name: string; points: number; scored: number; exact: number; pending: number }

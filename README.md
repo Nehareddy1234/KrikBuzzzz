@@ -125,7 +125,8 @@ Ranked by what would fail first, with the fix for each.
 | GET | `/api/health` | – | `{ "status": "ok" }` |
 | POST | `/api/auth/signup` | – | `{email,password,name}` → `{token,user}` (201) |
 | POST | `/api/auth/login` | – | `{email,password}` → `{token,user}` |
-| GET | `/api/auth/me` | Bearer | current user |
+| GET | `/api/auth/me` | Bearer | your own details, `{user}` |
+| PATCH | `/api/auth/me` | Bearer | `{name?, city?, favouriteTeam?, about?}` → `{token,user}`. Email and role can't be changed |
 | GET | `/api/matches` | – | list matches |
 | GET | `/api/matches/:id` | – | one match |
 | GET | `/api/matches/:id/balls?since=<seq>` | – | `{ balls }` with `seq > since`, ascending. `since=0` (or none) starts at the current loop's first ball |

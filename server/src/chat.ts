@@ -46,9 +46,10 @@ export function chatRouter(db: Db, bus: MatchBus, moderator: Moderator, limiter:
       return res.status(422).json({ error: 'Message blocked by moderation', code: 'MODERATION_BLOCKED', reason: verdict.reason });
 
     const { rows: [row] } = await db.query(
-      `INSERT INTO chat_messages (match_id, user_id, text) VALUES ($1, $2, $3) RETURNING id, match_id, user_id, text, created_at`,
+      `INSERT INTO chat_messages (match_id, user_id, text) VALUES ($1, $2, $3) 
+       RETURNING id, match_id, user_id, text, created_at, (SELECT name FROM users WHERE id = $2) AS name`, // not the token's name, which may be old
       [matchId, req.user!.id, parsed.data.text]);
-    const message = chatDto({ ...row, name: req.user!.name });
+    const message = chatDto(row);
     bus.publish(matchId, { type: 'chat', message });
     res.status(201).json({ message });
   });

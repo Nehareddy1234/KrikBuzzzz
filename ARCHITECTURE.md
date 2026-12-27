@@ -89,7 +89,7 @@ Joining before reading matters: otherwise a ball bowled between the two steps wo
 
 | Table | Holds | Key rule |
 |---|---|---|
-| `users` | Email, name, password hash, role | Email is unique; role is `fan` or `admin` |
+| `users` | Email, name, password hash, role, optional profile details | Email is unique; role is `fan` or `admin` |
 | `matches` | Teams, status, current loop, `last_seq` | Its row lock puts balls and predictions in order |
 | `balls` | One row per delivery, with the score after it | Primary key `(match_id, seq)` |
 | `predictions` | A fan's range for an over, and its points | Unique per user, match, loop, innings and over |
@@ -142,7 +142,7 @@ With `REDIS_URL` set, Redis pub/sub carries every event to all instances, rate l
 
 1. **Login attempts aren't rate limited.** This is the first thing to add.
 2. **Saving and publishing are two steps.** If the server dies between them, a ball is stored but not sent. Reconnecting recovers it. With several instances, the browser should also notice a jump in `seq` and reconnect, or the server should use an outbox table.
-3. **The web app has no automated tests.** The server has 113.
+3. **The web app has no automated tests.** The server has 115.
 4. **Wicket push notifications** aren't built.
 
 What breaks first at 100,000 fans, and how to fix it, is in the [README](README.md#what-breaks-first-at-100000-fans).

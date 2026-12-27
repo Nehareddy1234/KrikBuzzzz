@@ -9,6 +9,11 @@ CREATE TABLE IF NOT EXISTS users (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Optional profile details. Only the fan can see them.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS city           TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS favourite_team TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS about          TEXT NOT NULL DEFAULT '';
+
 CREATE TABLE IF NOT EXISTS matches (
   id          TEXT PRIMARY KEY,
   title       TEXT NOT NULL,
