@@ -88,7 +88,7 @@ curl localhost:4000/api/stats; curl localhost:4001/api/stats   # instance.simula
 
 ## What breaks first at 100,000 fans
 Ranked by what would fail first, with the fix for each.
-1. **Sockets per process and fan-out CPU.** One Node process can hold roughly 10k–30k idle sockets. The cost is the send loop: each ball is one `JSON.stringify` and then N `send`s, every 2.5 s, plus commentary and chat messages.
+1. **Sockets per process and fan-out CPU.** One Node process can hold roughly 10k–30k idle sockets. The cost is the send loop: each ball is one `JSON.stringify` and then N `send`s, every 2.8 s, plus commentary and chat messages.
    - **Fix:** about 5–10 hub instances behind a load balancer (already supported through Redis). Then move hubs to uWebSockets.js, or batch per tick.
    - Chat dominates traffic at scale, so sample or shard chat rooms (for example, show a random 1-in-N of messages) once a room passes about 5k fans.
 2. **Reconnect storms.** A network blip or a deploy makes 100k clients reconnect together.
@@ -208,7 +208,7 @@ React 19 + Vite + Tailwind, mobile-first. It's a single page with hash routes: `
   - Tables have captions and `scope` headers.
   - `prefers-reduced-motion` turns animations off.
 - **Bonus:** voice "Ask the match" through the Web Speech API (the mic shows only where the browser supports it).
-- **Voice commentary:** a button on the score card reads each live ball aloud with the browser's own speech ([useVoice.ts](web/src/lib/useVoice.ts)). It speaks a line made from the ball data, not the AI line, which can arrive up to 30 s later. It never falls behind: at most one line waits, and wickets and boundaries go first.
+- **Voice commentary:** a button on the score card calls each live ball over a crowd ([useVoice.ts](web/src/lib/useVoice.ts)). The lines ([voiceLines.ts](web/src/lib/voiceLines.ts)) were recorded once with Kokoro, an open text-to-speech model ([record.mjs](web/scripts/voice/record.mjs)), so they sound the same on every device and use no AI quota. Clips are chosen from the ball data, not the AI line, which can arrive up to 30 s later. It never falls behind: at most one line waits, and wickets and boundaries go first.
 - **Bonus, PWA:** the app is installable ([manifest](web/public/manifest.webmanifest)). A [service worker](web/public/sw.js) caches the app shell, and match state is saved after every ball, so the scorecard opens offline. A reload reconnects with the saved `since`, so only the missed balls are replayed. If the server was reset (its clamped `since` in `hello` is below ours), the client drops its saved state.
 
 ## Design notes

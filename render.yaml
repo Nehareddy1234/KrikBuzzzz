@@ -24,7 +24,7 @@ services:
       - key: ADMIN_PASSWORD
         generateValue: true   # read it in the dashboard (Environment tab) to log in as admin
       - key: BALL_INTERVAL_MS
-        value: "2500"
+        value: "2800"         # the brief needs a ball at least every 3 s
       - key: MATCH_OVERS
         value: "10"           # shorter loops, so innings ends and summaries come round often
       - key: LLM_BASE_URL

@@ -8,7 +8,8 @@ export function Moment({ ball, live }: { ball: Ball | undefined; live: boolean }
   const seen = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!ball || !live) { seen.current = null; return; }
+    if (!live) { seen.current = null; return; }
+    if (!ball) return; // between matches: seq carries on, so the first ball still counts as next
     const isNext = seen.current !== null && ball.seq === seen.current + 1;
     seen.current = ball.seq;
     if (isNext && (ball.is_wicket || ball.runs_bat === 4 || ball.runs_bat === 6)) setShow(ball);

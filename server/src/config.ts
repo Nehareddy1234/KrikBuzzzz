@@ -12,7 +12,7 @@ export const config = {
   jwtTtl: '7d' as const,
   adminEmail: (process.env.ADMIN_EMAIL || 'admin@krikbuzz.dev').toLowerCase(),
   adminPassword: process.env.ADMIN_PASSWORD || 'admin12345',
-  ballIntervalMs: num(process.env.BALL_INTERVAL_MS, 2500),
+  ballIntervalMs: num(process.env.BALL_INTERVAL_MS, 2800),
   matchOvers: num(process.env.MATCH_OVERS, 20),
   webDist: process.env.WEB_DIST || new URL('../../web/dist', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
   redisUrl: process.env.REDIS_URL || '',

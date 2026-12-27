@@ -45,10 +45,10 @@ export function createApp(db: Db, sims: Map<string, Simulator>, { hub, predictio
 
   // Serve the built web app (one deploy for API + UI). The UI uses hash routes, so / is enough.
   if (existsSync(config.webDist)) app.use(express.static(config.webDist, {
-    // Build files have a hash in their name, so they never change. Everything else, the page above all,
+    // Build files have a hash in their name and voice clips a version in their path, so they never change. Everything else, the page above all,
     // is re-checked each time: a stale page would ask for files the last deploy removed.
     setHeaders: (res, path) => res.setHeader('Cache-Control',
-      /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'),
+      /[\\/](assets|voice)[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'),
   }));
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });

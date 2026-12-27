@@ -125,7 +125,7 @@ export function useMatch(matchId: string) {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  // Persist after each ball (about one write every 2.5 s, roughly 100 KB for a full match).
+  // Persist after each ball (about one write every 2.8 s, roughly 100 KB for a full match).
   useEffect(() => {
     if (!state.balls.length) return;
     const saved: Saved = { cycle: state.cycle, balls: state.balls, lastSeq: state.lastSeq, match, result: state.matchResult };

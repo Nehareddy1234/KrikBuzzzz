@@ -33,16 +33,6 @@ export function quickLine(b: Ball): string {
 
 export const isBig = (b: Ball) => b.is_wicket || b.runs_bat === 4 || b.runs_bat === 6;
 
-/** What the voice says for a ball: short enough to finish before the next one, with the score after each over. */
-export function spokenLine(b: Ball): string {
-  const surname = (name: string) => name.split(' ').pop()!;
-  let s = quickLine(b).replace('OUT!', 'Out!').replace('FOUR!', 'Four!').replace('SIX!', 'Six!').replace('lbw', 'L B W');
-  if (b.dismissed) s = s.replace(b.dismissed, surname(b.dismissed));
-  if (!b.is_wicket && isBig(b)) s += ` ${surname(b.batter)}.`;
-  if (b.is_legal && b.ball_in_over === 6) s += ` End of over ${b.over}. ${b.batting_team}, ${b.total_runs} for ${b.total_wickets}.`;
-  return s;
-}
-
 /** When the open over closes for predictions. `null` means it opens a new innings. */
 export const lockText = (ballsToLock: number | null) =>
   ballsToLock === null ? 'Locks at the first ball' : ballsToLock <= 0 ? 'Locks at the next ball' : `Locks after ${count(ballsToLock, 'more ball')}`;
